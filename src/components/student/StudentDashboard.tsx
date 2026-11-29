@@ -17,6 +17,7 @@ import {
   FileText, Video, Image as ImageIcon, Star, HelpCircle, UserCheck, ShieldCheck, 
   Home, RefreshCw, Flame, Users, Heart, ThumbsUp, X, RotateCcw, Eye
 } from 'lucide-react';
+import { MathConquestGame } from './MathConquestGame';
 
 const isOptionUserChosen = (
   opt: { id: string; text: string },
@@ -556,7 +557,18 @@ export const StudentDashboard: React.FC = () => {
       setMaterials(m);
 
       const g = await getGames(classId);
-      setGames(g);
+      const mathConquestItem: GameItem = {
+        id: 'a1b2c3d4-e5f6-7890-abcd-1234567890ef',
+        class_id: classId,
+        teacher_id: '72f7f406-e5cf-42a0-8707-7bc271773f1b',
+        title: 'Bé Chinh Phục Toán Học',
+        description: 'Thử tài tính toán – Vượt qua thử thách – Nhận thật nhiều sao!',
+        game_url: 'built-in:math-conquest'
+      };
+      const mergedGames = g.some(item => item.title.includes('Bé Chinh Phục') || item.id === mathConquestItem.id)
+        ? g
+        : [...g, mathConquestItem];
+      setGames(mergedGames);
 
       const a = await getAssignments(classId);
       
@@ -1574,87 +1586,147 @@ export const StudentDashboard: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {games.map(g => (
-                  <div key={g.id} className="p-4 rounded-2xl border-2 border-amber-200 bg-amber-50/40 space-y-3 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] font-black bg-amber-200 text-amber-900 px-2 py-0.5 rounded-lg">
-                          🎯 Lượt chơi: 3/3
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleLikeGame(g.id)}
-                          className="flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700"
-                        >
-                          <Heart className={`w-4 h-4 ${userLikedGames[g.id] ? 'fill-rose-500 text-rose-500' : ''}`} />
-                          {gameLikes[g.id] || 15}
-                        </button>
+                {games.map(g => {
+                  const isMathConquest = g.title.includes('Bé Chinh Phục') || (g.game_url && g.game_url.includes('math-conquest'));
+
+                  return (
+                    <div 
+                      key={g.id} 
+                      onClick={() => handleOpenGameModal(g, 'official')}
+                      className={`p-4 rounded-2xl border-2 space-y-3 flex flex-col justify-between transition-all cursor-pointer group shadow-xs ${
+                        isMathConquest 
+                          ? 'border-amber-300 bg-gradient-to-b from-amber-50/80 via-orange-50/40 to-amber-50/60 hover:border-amber-400 hover:shadow-md ring-2 ring-amber-300/40' 
+                          : 'border-amber-200 bg-amber-50/40 hover:border-amber-300 hover:shadow-md'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-black bg-amber-200 text-amber-950 px-2 py-0.5 rounded-lg border border-amber-300/80">
+                              🎯 Lượt chơi: 3/3
+                            </span>
+                            {isMathConquest && (
+                              <span className="text-[10px] font-black bg-gradient-to-r from-orange-400 to-amber-500 text-white px-2 py-0.5 rounded-lg shadow-2xs">
+                                🏆 Toán lớp 2
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleLikeGame(g.id);
+                            }}
+                            className="flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Heart className={`w-4 h-4 ${userLikedGames[g.id] ? 'fill-rose-500 text-rose-500' : ''}`} />
+                            {gameLikes[g.id] || (isMathConquest ? 28 : 15)}
+                          </button>
+                        </div>
+
+                        <h4 className="font-extrabold text-sm text-slate-800 flex items-center gap-1 group-hover:text-amber-800 transition-colors">
+                          {isMathConquest && <span className="text-base">🏆</span>}
+                          <span>{g.title}</span>
+                        </h4>
+
+                        {isMathConquest && (
+                          <div className="mt-1">
+                            <span className="inline-block px-2 py-0.5 bg-orange-100 text-orange-950 font-extrabold text-[10px] rounded-md border border-orange-200 shadow-2xs">
+                              Phép cộng trừ trong phạm vi 20
+                            </span>
+                          </div>
+                        )}
+
+                        <p className="text-xs text-slate-600 line-clamp-2 mt-1 leading-relaxed">
+                          {g.description || 'Trò chơi tương tác môn Toán'}
+                        </p>
                       </div>
 
-                      <h4 className="font-extrabold text-sm text-slate-800">{g.title}</h4>
-                      <p className="text-xs text-slate-600 line-clamp-2 mt-1">{g.description || 'Trò chơi tương tác môn Toán'}</p>
-                    </div>
+                      <div className="space-y-2 pt-2" onClick={(e) => e.stopPropagation()}>
+                        {/* GAME-08: CHƠI CHÍNH THỨC VÀ REPLAY LUYỆN TẬP */}
+                        <button
+                          onClick={() => handleOpenGameModal(g, 'official')}
+                          className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-white font-black py-2.5 rounded-xl text-xs text-center shadow-md active:scale-95 transition-all block uppercase tracking-wide cursor-pointer"
+                        >
+                          {isMathConquest ? '🎮 CHƠI NGAY' : '🎮 Chơi Tự Động Ghi Điểm'}
+                        </button>
 
-                    <div className="space-y-2 pt-2">
-                      {/* GAME-08: CHƠI CHÍNH THỨC VÀ REPLAY LUYỆN TẬP */}
-                      <button
-                        onClick={() => handleOpenGameModal(g, 'official')}
-                        className="w-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold py-2 rounded-xl text-xs text-center shadow block"
-                      >
-                        🎮 Chơi Tự Động Ghi Điểm
-                      </button>
-
-                      <button
-                        onClick={() => handleOpenGameModal(g, 'practice')}
-                        className="w-full bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold py-1.5 rounded-xl text-xs text-center border border-amber-300 block"
-                      >
-                        🔄 Chơi Luyện Tập (Replay)
-                      </button>
+                        <button
+                          onClick={() => handleOpenGameModal(g, 'practice')}
+                          className="w-full bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold py-1.5 rounded-xl text-xs text-center border border-amber-300 block transition-all cursor-pointer"
+                        >
+                          🔄 Chơi Luyện Tập (Replay)
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* GAME-03: SANDBOX IFRAME MODAL CHƠI GAME AN TOÀN */}
+      {/* GAME-03: MODAL TRÒ CHƠI (HỖ TRỢ TRÒ CHƠI BẢN ĐỊA & IFRAME SANDBOX) */}
       {activePlayGame && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border-4 border-amber-300 w-full max-w-4xl h-[85vh] shadow-2xl flex flex-col overflow-hidden">
-            
-            {/* GAME MODAL HEADER */}
-            <div className="p-4 bg-amber-500 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Gamepad2 className="w-6 h-6" />
-                <div>
-                  <h3 className="font-black text-base">{activePlayGame.title}</h3>
-                  <span className="text-xs font-bold opacity-90">
-                    Chế độ: {gamePlayMode === 'official' ? '🎯 Tính Điểm Chính Thức' : '🔄 Luyện Tập Replay'} | ⏱️ Thời gian chơi: {gameTimerSeconds}s
-                  </span>
+        (activePlayGame.title.includes('Bé Chinh Phục') || (activePlayGame.game_url && activePlayGame.game_url.includes('math-conquest'))) ? (
+          <MathConquestGame
+            user={user}
+            classId={selectedClassId}
+            mode={gamePlayMode}
+            onClose={handleCloseGameModal}
+            onScoreEarned={(pts, stars, rsn) => {
+              const newLog: PointLogRecord = {
+                id: crypto.randomUUID(),
+                class_id: selectedClassId,
+                student_id: user?.id || 'guest',
+                student_name: user?.full_name || 'Học sinh',
+                points_change: pts,
+                stars_change: stars,
+                reason: rsn,
+                icon: '🏆',
+                type: 'reward',
+                created_at: new Date().toISOString()
+              };
+              setMyPointLogs(prev => [newLog, ...prev]);
+            }}
+          />
+        ) : (
+          <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl border-4 border-amber-300 w-full max-w-4xl h-[85vh] shadow-2xl flex flex-col overflow-hidden">
+              
+              {/* GAME MODAL HEADER */}
+              <div className="p-4 bg-amber-500 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Gamepad2 className="w-6 h-6" />
+                  <div>
+                    <h3 className="font-black text-base">{activePlayGame.title}</h3>
+                    <span className="text-xs font-bold opacity-90">
+                      Chế độ: {gamePlayMode === 'official' ? '🎯 Tính Điểm Chính Thức' : '🔄 Luyện Tập Replay'} | ⏱️ Thời gian chơi: {gameTimerSeconds}s
+                    </span>
+                  </div>
                 </div>
+
+                <button
+                  onClick={handleCloseGameModal}
+                  className="p-2 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl transition-all cursor-pointer"
+                >
+                  <X className="w-6 h-6" />
+                </button>
               </div>
 
-              <button
-                onClick={handleCloseGameModal}
-                className="p-2 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl transition-all"
-              >
-                <X className="w-6 h-6" />
-              </button>
-            </div>
-
-            {/* GAME-03: IFRAME SANDBOX CÔ LẬP AN TOÀN */}
-            <div className="flex-1 bg-slate-900">
-              <iframe
-                src={activePlayGame.game_url}
-                title={activePlayGame.title}
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                className="w-full h-full border-none"
-              />
+              {/* GAME-03: IFRAME SANDBOX CÔ LẬP AN TOÀN */}
+              <div className="flex-1 bg-slate-900">
+                <iframe
+                  src={activePlayGame.game_url}
+                  title={activePlayGame.title}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                  className="w-full h-full border-none"
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )
       )}
 
       {/* 5. KHO HỌC LIỆU & BÀI GIẢNG DÀNH CHO HỌC SINH */}
