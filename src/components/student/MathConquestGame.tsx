@@ -181,6 +181,8 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
   const [elapsedTime, setElapsedTime] = useState(0);
   const [isSavingScore, setIsSavingScore] = useState(false);
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
+  const [answeredCount, setAnsweredCount] = useState(0);
+  const [wrongInfo, setWrongInfo] = useState<{ question: Question; chosen: number } | null>(null);
 
   const timerRef = useRef<any>(null);
 
@@ -198,7 +200,7 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
 
   const currentQ = questions[currentIndex] || questions[0];
 
-  // Xử lý chọn đáp án
+  // Xử lý chọn đáp án: Đúng → câu tiếp theo; Sai → dừng trò chơi ngay
   const handleSelectOption = (chosen: number) => {
     if (isAnswerChecked || isGameOver) return;
 
@@ -207,6 +209,7 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
 
     const correct = chosen === currentQ.correctAnswer;
     setIsCorrect(correct);
+    setAnsweredCount(currentIndex + 1);
 
     if (correct) {
       if (soundEnabled) playTone('correct');
@@ -214,41 +217,66 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
       const newStreak = streak + 1;
       setStreak(newStreak);
       if (newStreak > maxStreak) setMaxStreak(newStreak);
-      setCorrectCount(prev => prev + 1);
+      const newCorrect = correctCount + 1;
+      setCorrectCount(newCorrect);
+      const isLast = currentIndex >= questions.length - 1;
 
-      // Tự động chuyển câu tiếp theo sau 1 giây nếu đúng
       setTimeout(() => {
-        handleNextQuestion();
-      }, 1000);
+        if (isLast) {
+          finishGame(newCorrect, currentIndex + 1, null);
+        } else {
+          setCurrentIndex(prev => prev + 1);
+          setSelectedAnswer(null);
+          setIsAnswerChecked(false);
+          setIsCorrect(false);
+        }
+      }, 900);
     } else {
       if (soundEnabled) playTone('wrong');
       setStreak(0);
+      const wrong = { question: currentQ, chosen };
+      setWrongInfo(wrong);
+      // Cho bé nhìn thấy đáp án đúng/sai 1.2 giây rồi dừng trò chơi
+      setTimeout(() => finishGame(correctCount, currentIndex + 1, wrong), 1200);
     }
   };
 
-  // Chuyển sang câu hỏi kế tiếp hoặc kết thúc game
-  const handleNextQuestion = () => {
-    if (currentIndex < questions.length - 1) {
-      setCurrentIndex(prev => prev + 1);
-      setSelectedAnswer(null);
-      setIsAnswerChecked(false);
-      setIsCorrect(false);
-    } else {
-      finishGame();
-    }
-  };
-
-  // Kết thúc lượt chơi và lưu điểm
-  const finishGame = async () => {
+  // Kết thúc lượt chơi và lưu kết quả vào bảng thành tích
+  const finishGame = async (
+    finalCorrect: number,
+    completed: number,
+    wrong: { question: Question; chosen: number } | null
+  ) => {
     setIsGameOver(true);
     if (timerRef.current) clearInterval(timerRef.current);
-    if (soundEnabled) playTone('victory');
-    confetti({ particleCount: 100, spread: 80, origin: { y: 0.5 } });
+    if (!wrong) {
+      if (soundEnabled) playTone('victory');
+      confetti({ particleCount: 100, spread: 80, origin: { y: 0.5 } });
+    }
 
     // Tính điểm thưởng: Mỗi câu đúng được 2 điểm thi đua và 1 sao
-    const finalCorrect = isCorrect ? correctCount : correctCount;
     const earnedPoints = finalCorrect * 2;
     const earnedStars = finalCorrect;
+
+    // Lưu lịch sử lượt chơi tại thiết bị (bảng thành tích cá nhân)
+    try {
+      const historyKey = `math_conquest_history_${user?.id || 'guest'}`;
+      const history = JSON.parse(localStorage.getItem(historyKey) || '[]');
+      history.unshift({
+        date: new Date().toISOString(),
+        mode,
+        completed,
+        correct: finalCorrect,
+        stars: earnedStars,
+        time: elapsedTime,
+        wrong: wrong ? `${wrong.question.num1} ${wrong.question.op} ${wrong.question.num2} = ${wrong.question.correctAnswer} (bé chọn ${wrong.chosen})` : null
+      });
+      localStorage.setItem(historyKey, JSON.stringify(history.slice(0, 50)));
+    } catch (e) {
+      console.warn('Không lưu được lịch sử lượt chơi:', e);
+    }
+
+    if (finalCorrect === 0) return;
 
     // Lưu điểm nếu là chế độ chính thức và có tài khoản học sinh
     if (mode === 'official' && user?.id) {
@@ -260,7 +288,7 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
           student_name: user.full_name,
           points_change: earnedPoints,
           stars_change: earnedStars,
-          reason: `Hoàn thành trò chơi Bé Chinh Phục Toán Học (${finalCorrect}/10 câu đúng)`,
+          reason: `Trò chơi Bé Chinh Phục Toán Học: đúng ${finalCorrect}/${questions.length} câu${wrong ? ' (dừng do trả lời sai)' : ''}`,
           icon: '🏆',
           type: 'reward'
         });
@@ -308,6 +336,8 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
     setIsGameOver(false);
     setElapsedTime(0);
     setSavedSuccessMsg(null);
+    setAnsweredCount(0);
+    setWrongInfo(null);
   };
 
   // Xác định danh hiệu dựa trên kết quả
@@ -483,29 +513,24 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
                   </div>
 
                   {!isCorrect && (
-                    <button
-                      type="button"
-                      onClick={handleNextQuestion}
-                      className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs shadow shrink-0 flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>Câu tiếp theo</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    <span className="px-4 py-2 bg-rose-100 text-rose-700 rounded-xl font-black text-xs shrink-0">
+                      ⛔ Trò chơi dừng lại
+                    </span>
                   )}
                 </div>
               )}
             </>
           ) : (
-            /* MÀN HÌNH TỔNG KẾT CHIẾN THẮNG (VICTORY SCREEN) */
+            /* MÀN HÌNH TỔNG KẾT */
             <div className="p-6 sm:p-8 bg-white rounded-3xl border-3 border-amber-300 shadow-xl text-center space-y-6 my-auto animate-fadeIn">
               
               <div className="w-20 h-20 bg-gradient-to-tr from-amber-400 to-yellow-300 rounded-3xl flex items-center justify-center text-4xl mx-auto shadow-lg border-2 border-yellow-200">
-                🏆
+                {wrongInfo ? '💪' : '🏆'}
               </div>
 
               <div className="space-y-2">
                 <span className="text-xs font-black text-amber-800 uppercase tracking-widest bg-amber-100 px-3 py-1 rounded-full border border-amber-200">
-                  🎉 HOÀN THÀNH THỬ THÁCH
+                  {wrongInfo ? '⛔ KẾT THÚC LƯỢT CHƠI' : '🎉 HOÀN THÀNH THỬ THÁCH'}
                 </span>
                 <h2 className="text-2xl sm:text-3xl font-black text-slate-900">
                   Bé Chinh Phục Toán Học
@@ -521,22 +546,38 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
               {/* BẢNG TỔNG KẾT KẾT QUẢ */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-lg mx-auto">
                 <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Số câu đúng</span>
-                  <span className="text-xl font-black text-amber-900">{correctCount} / {questions.length}</span>
+                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Câu đã làm</span>
+                  <span className="text-xl font-black text-amber-900">{answeredCount} / {questions.length}</span>
                 </div>
                 <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Sao tích lũy</span>
-                  <span className="text-xl font-black text-yellow-600">+{correctCount} ⭐</span>
+                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Trả lời đúng</span>
+                  <span className="text-xl font-black text-emerald-700">{correctCount} câu</span>
                 </div>
                 <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200">
-                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Điểm thi đua</span>
-                  <span className="text-xl font-black text-emerald-700">+{correctCount * 2} đ</span>
+                  <span className="text-[10px] font-bold text-slate-500 block uppercase">Tổng số sao</span>
+                  <span className="text-xl font-black text-yellow-600">{correctCount} ⭐</span>
                 </div>
                 <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200">
                   <span className="text-[10px] font-bold text-slate-500 block uppercase">Thời gian</span>
                   <span className="text-xl font-black text-slate-700">{elapsedTime}s</span>
                 </div>
               </div>
+
+              {/* CÂU TRẢ LỜI SAI & ĐÁP ÁN ĐÚNG */}
+              {wrongInfo && (
+                <div className="p-4 bg-rose-50 border-2 border-rose-200 rounded-2xl max-w-md mx-auto text-left space-y-1.5">
+                  <p className="text-xs font-black text-rose-700 uppercase">❌ Câu bé trả lời sai (Câu {answeredCount})</p>
+                  <p className="text-2xl font-black text-slate-800 font-mono">
+                    {wrongInfo.question.num1} {wrongInfo.question.op} {wrongInfo.question.num2} = <span className="line-through text-rose-500">{wrongInfo.chosen}</span>{' '}
+                    <span className="text-emerald-600">{wrongInfo.question.correctAnswer}</span>
+                  </p>
+                  <p className="text-xs font-bold text-slate-700">
+                    ✅ Đáp án đúng: <b className="text-emerald-700">{wrongInfo.question.correctAnswer}</b>
+                  </p>
+                  <p className="text-xs text-slate-600">💡 {wrongInfo.question.hint}</p>
+                </div>
+              )}
+
 
               {/* THÔNG BÁO GHI ĐIỂM HỌC SINH */}
               {isSavingScore ? (
@@ -560,16 +601,14 @@ export const MathConquestGame: React.FC<MathConquestGameProps> = ({
                   onClick={handleRestart}
                   className="w-full sm:w-auto px-6 py-3 bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer uppercase"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Chơi Lại Lần Nữa</span>
+                  <span>🔄 Chơi Lại</span>
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   className="w-full sm:w-auto px-6 py-3 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer uppercase"
                 >
-                  <Home className="w-4 h-4" />
-                  <span>Về Kho Trò Chơi</span>
+                  <span>🏠 Về Kho Trò Chơi</span>
                 </button>
               </div>
 
