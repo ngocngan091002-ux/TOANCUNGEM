@@ -599,10 +599,20 @@ export async function getDailyTasks(
   if (!tasks || tasks.length === 0) return [];
 
   const taskIds = tasks.map(t => t.id);
-  const { data: completions } = await supabaseAdmin
-    .from('task_completions')
-    .select('task_id, student_id')
-    .in('task_id', taskIds);
+  // Supabase giới hạn 1000 dòng/lần → tải theo trang để không đếm thiếu
+  const PAGE_SIZE = 1000;
+  const completions: { task_id: string; student_id: string }[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data: page, error: pageError } = await supabaseAdmin
+      .from('task_completions')
+      .select('task_id, student_id')
+      .in('task_id', taskIds)
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (pageError) throw pageError;
+    completions.push(...(page || []));
+    if (!page || page.length < PAGE_SIZE) break;
+  }
 
   const { data: studentProfiles } = await supabaseAdmin
     .from('profiles')
