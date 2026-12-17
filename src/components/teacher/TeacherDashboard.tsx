@@ -1345,6 +1345,8 @@ export const TeacherDashboard: React.FC = () => {
     const finalTitle = assignTitle.trim() ? (assignTitle.trim() + targetSuffix) : `${defaultAssignmentName}${targetSuffix}`;
 
     try {
+      const totalDraftCount = selectedDrafts.length || 1;
+      const perQuestionPoints = Math.round((10 / totalDraftCount) * 10) / 10;
       const questionsToSave = selectedDrafts.map(q => {
         const qType = q.question_type || selectedQuestionType;
         const isEssayOrFill = qType === 'essay' || qType === 'fill_blank';
@@ -1355,7 +1357,7 @@ export const TeacherDashboard: React.FC = () => {
           image_url: q.image_url,
           options: isEssayOrFill ? [] : (q.options || []),
           correct_answers: q.correct_answers,
-          points: 10,
+          points: perQuestionPoints,
           order_index: 0
         };
       });
@@ -3413,7 +3415,7 @@ export const TeacherDashboard: React.FC = () => {
               {selectedViewAssignment.questions && selectedViewAssignment.questions.length > 0 ? (
                 selectedViewAssignment.questions.map((q, idx) => {
                   const totalQ = selectedViewAssignment.questions!.length;
-                  const calcPoints = (q.points && q.points < 10) 
+                  const calcPoints = (q.points && q.points > 0 && (totalQ === 1 || q.points < 10)) 
                     ? q.points 
                     : Math.round((10 / (totalQ || 1)) * 10) / 10;
                   const cleanText = q.question_text.replace(/^câu\s*\d+\s*:\s*/i, '');
@@ -3780,6 +3782,10 @@ export const TeacherDashboard: React.FC = () => {
 
                 {selectedStudentDetail.questions && selectedStudentDetail.questions.length > 0 ? (
                   selectedStudentDetail.questions.map((q, idx) => {
+                    const totalQ = selectedStudentDetail.questions!.length;
+                    const questionPoints = (q.points && q.points > 0 && (totalQ === 1 || q.points < 10))
+                      ? q.points
+                      : Math.round((10 / (totalQ || 1)) * 10) / 10;
                     const resp = selectedStudentDetail.submission?.responses?.find((r: any) => r.question_id === q.id);
                     const userSelectedOptions: string[] = resp?.selected_options || [];
                     const correctAnswers: string[] = q.correct_answers || [];
@@ -3833,7 +3839,9 @@ export const TeacherDashboard: React.FC = () => {
                           <span className={`px-3 py-1 rounded-xl text-xs font-black shrink-0 shadow-xs flex items-center gap-1 ${
                             isCorrect ? 'bg-emerald-100 text-emerald-950 border border-emerald-400' : 'bg-rose-100 text-rose-950 border border-rose-400'
                           }`}>
-                            {isCorrect ? '🟢 ĐÚNG (+10 Điểm)' : '🔴 SAI (0 Điểm)'}
+                            {q.question_type === 'essay'
+                              ? (isCorrect ? '📝 ĐÃ NỘP BÀI GIẢI' : '⚠️ CHƯA NỘP')
+                              : (isCorrect ? `🟢 ĐÚNG (+${questionPoints} Điểm)` : '🔴 SAI (0 Điểm)')}
                           </span>
                         </div>
 

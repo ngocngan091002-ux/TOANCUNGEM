@@ -18,6 +18,7 @@ import {
   Home, RefreshCw, Flame, Users, Heart, ThumbsUp, X, RotateCcw, Eye
 } from 'lucide-react';
 import { MathConquestGame } from './MathConquestGame';
+import { FroggyJumpGame } from './FroggyJumpGame';
 
 const isOptionUserChosen = (
   opt: { id: string; text: string },
@@ -1669,7 +1670,28 @@ export const StudentDashboard: React.FC = () => {
 
       {/* GAME-03: MODAL TRÒ CHƠI (HỖ TRỢ TRÒ CHƠI BẢN ĐỊA & IFRAME SANDBOX) */}
       {activePlayGame && (
-        (activePlayGame.title.includes('Bé Chinh Phục') || (activePlayGame.game_url && activePlayGame.game_url.includes('math-conquest'))) ? (
+        (activePlayGame.title.includes('Chú ếch nhảy') || activePlayGame.game_url?.includes('froggy-jump')) ? (
+          <FroggyJumpGame
+            user={user}
+            classId={selectedClassId}
+            mode={gamePlayMode}
+            onClose={handleCloseGameModal}
+            onScoreEarned={(pts, stars, rsn) => {
+              setMyPointLogs(prev => [{
+                id: crypto.randomUUID(),
+                class_id: selectedClassId,
+                student_id: user?.id || 'guest',
+                student_name: user?.full_name || 'Học sinh',
+                points_change: pts,
+                stars_change: stars,
+                reason: rsn,
+                icon: '🐸',
+                type: 'reward',
+                created_at: new Date().toISOString()
+              } as PointLogRecord, ...prev]);
+            }}
+          />
+        ) : (activePlayGame.title.includes('Bé Chinh Phục') || (activePlayGame.game_url && activePlayGame.game_url.includes('math-conquest'))) ? (
           <MathConquestGame
             user={user}
             classId={selectedClassId}
@@ -2810,12 +2832,16 @@ export const StudentDashboard: React.FC = () => {
                 (() => {
                   const q = activeAssignment.questions[currentQuestionIndex];
                   const selectedOpts = userAnswers[q.id] || [];
+                  const totalQ = activeAssignment.questions.length;
+                  const perQPoints = (q.points && q.points > 0 && (totalQ === 1 || q.points < 10))
+                    ? q.points
+                    : Math.round((10 / (totalQ || 1)) * 10) / 10;
                   return (
                     <div className="space-y-4">
                       <div className="flex items-center justify-between text-xs font-black text-purple-900">
-                        <span>CÂU HỎI {currentQuestionIndex + 1} / {activeAssignment.questions.length}:</span>
+                        <span>CÂU HỎI {currentQuestionIndex + 1} / {totalQ}:</span>
                         <span className="px-2 py-0.5 bg-purple-100 text-purple-900 rounded-md font-black">
-                          (+{Math.round((10 / activeAssignment.questions.length) * 10) / 10} Điểm / câu)
+                          (+{perQPoints} Điểm / câu)
                         </span>
                       </div>
 
@@ -3132,6 +3158,10 @@ export const StudentDashboard: React.FC = () => {
 
                 {selectedSubmissionDetail.assignment.questions && selectedSubmissionDetail.assignment.questions.length > 0 ? (
                   selectedSubmissionDetail.assignment.questions.map((q, idx) => {
+                    const totalQ = selectedSubmissionDetail.assignment.questions!.length;
+                    const questionPoints = (q.points && q.points > 0 && (totalQ === 1 || q.points < 10))
+                      ? q.points
+                      : Math.round((10 / (totalQ || 1)) * 10) / 10;
                     const savedResponsesStr = user?.id ? localStorage.getItem(`toan_cung_em_submission_responses_${selectedSubmissionDetail.assignment.id}_${user.id}`) : null;
                     let savedResponses = null;
                     if (savedResponsesStr) {
@@ -3187,7 +3217,7 @@ export const StudentDashboard: React.FC = () => {
                           }`}>
                             {q.question_type === 'essay' 
                               ? (isCorrect ? '📝 ĐÃ NỘP BÀI GIẢI' : '⚠️ CHƯA NỘP')
-                              : (isCorrect ? `🟢 ĐÚNG (+${q.points || 10} Điểm)` : '🔴 SAI (0 Điểm)')}
+                              : (isCorrect ? `🟢 ĐÚNG (+${questionPoints} Điểm)` : '🔴 SAI (0 Điểm)')}
                           </span>
                         </div>
 

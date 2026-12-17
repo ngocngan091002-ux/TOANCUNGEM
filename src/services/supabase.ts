@@ -970,10 +970,12 @@ export async function createAssignmentWithQuestions(
     assignment = data;
   }
 
-  // 2. Chèn các câu hỏi vào bảng assignment_questions
+  // 2. Chèn các câu hỏi vào bảng assignment_questions (tự động chia điểm thang 10)
   if (questions && questions.length > 0 && assignment?.id) {
+    const defaultPerQuestionPoints = Math.round((10 / questions.length) * 10) / 10;
     const questionsToInsert = questions.map((q, index) => ({
       ...q,
+      points: (q.points && q.points > 0 && q.points < 10) ? q.points : defaultPerQuestionPoints,
       assignment_id: assignment.id,
       order_index: index
     }));

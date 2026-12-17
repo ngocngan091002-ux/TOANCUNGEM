@@ -73,7 +73,7 @@ Trả về định dạng JSON array chuẩn:
       {"id": "d", "text": "Đáp án D"}
     ],
     "correct_answers": ["a"],
-    "points": 10
+    "points": ${Math.round((10 / (count || 1)) * 10) / 10}
   }
 ]
 Chỉ trả về JSON thuần túy, không kèm Markdown hay chú thích.`;
@@ -96,6 +96,7 @@ Chỉ trả về JSON thuần túy, không kèm Markdown hay chú thích.`;
 }
 
 function getFallbackGrade2Questions(topic: string, count: number): any[] {
+  const perPoints = Math.round((10 / (count || 1)) * 10) / 10;
   return [
     {
       question_text: `Tính kết quả của phép tính: 35 + 24 = ? (Chủ đề: ${topic})`,
@@ -106,7 +107,7 @@ function getFallbackGrade2Questions(topic: string, count: number): any[] {
         { id: 'd', text: '60' }
       ],
       correct_answers: ['a'],
-      points: 10
+      points: perPoints
     },
     {
       question_text: 'Mẹ mua 15 quả cam, bé ăn 4 quả. Hỏi mẹ còn lại bao nhiêu quả cam?',
@@ -117,7 +118,7 @@ function getFallbackGrade2Questions(topic: string, count: number): any[] {
         { id: 'd', text: '9 quả' }
       ],
       correct_answers: ['b'],
-      points: 10
+      points: perPoints
     },
     {
       question_text: 'Số lớn nhất có 2 chữ số khác nhau là số nào?',
@@ -128,7 +129,7 @@ function getFallbackGrade2Questions(topic: string, count: number): any[] {
         { id: 'd', text: '10' }
       ],
       correct_answers: ['b'],
-      points: 10
+      points: perPoints
     }
   ].slice(0, count);
 }
