@@ -26,6 +26,11 @@ import {
   getMaterialBadgeLabel,
   filterLearningMaterials
 } from '../../utils/materialFilters';
+import {
+  recordMaterialStudied,
+  extractMaterialIdFromLog,
+  cleanReasonForDisplay
+} from '../../services/materialStudyService';
 
 const isOptionUserChosen = (
   opt: { id: string; text: string },
@@ -416,6 +421,8 @@ export const StudentDashboard: React.FC = () => {
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [materialFilter, setMaterialFilter] = useState<MaterialFilterCategory>('all');
   const [materialSearch, setMaterialSearch] = useState<string>('');
+  const [studiedMaterialIds, setStudiedMaterialIds] = useState<string[]>([]);
+  const [markingMaterialId, setMarkingMaterialId] = useState<string | null>(null);
 
   useEffect(() => {
     if (user?.id) {
@@ -464,7 +471,7 @@ export const StudentDashboard: React.FC = () => {
           (payload: any) => {
             const newLog = payload.new;
             const ptsAdded = newLog.points_change || 0;
-            const reasonText = newLog.reason || 'Tích cực học tập';
+            const reasonText = cleanReasonForDisplay(newLog.reason) || 'Tích cực học tập';
             const iconEmoji = newLog.icon || '⭐';
 
             setPointNotificationToast({
@@ -673,6 +680,23 @@ export const StudentDashboard: React.FC = () => {
 
       const finalLogs = Array.from(mergedMap.values()).sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
       setMyPointLogs(finalLogs);
+
+      // Đồng bộ danh sách học liệu học sinh đã xem từ CSDL (finalLogs) & localStorage
+      if (user?.id) {
+        const localStudiedKey = `toan_cung_em_studied_materials_${user.id}`;
+        let localStudied: string[] = [];
+        try {
+          localStudied = JSON.parse(localStorage.getItem(localStudiedKey) || '[]');
+        } catch {}
+        const fromLogs = finalLogs
+          .map(l => extractMaterialIdFromLog(l))
+          .filter((id): id is string => !!id);
+        const mergedStudied = Array.from(new Set([...localStudied, ...fromLogs]));
+        setStudiedMaterialIds(mergedStudied);
+        try {
+          localStorage.setItem(localStudiedKey, JSON.stringify(mergedStudied));
+        } catch {}
+      }
     } catch (err) {
       console.error('Error loading class content:', err);
     }
@@ -1045,6 +1069,41 @@ export const StudentDashboard: React.FC = () => {
     }, 2500);
   };
 
+  // GHI NHẬN HỌC SINH ĐÃ XEM HỌC LIỆU & THƯỞNG +1 SAO CHĂM CHỈ
+  const handleMarkMaterialStudied = async (material: LearningMaterial) => {
+    if (!user?.id || isTeacherPreview) return;
+    if (studiedMaterialIds.includes(material.id) || markingMaterialId === material.id) return;
+
+    setMarkingMaterialId(material.id);
+    setStudiedMaterialIds(prev => (prev.includes(material.id) ? prev : [...prev, material.id]));
+
+    try {
+      const res = await recordMaterialStudied({
+        classId: selectedClassId || '38546e64-1664-4fed-b1ca-82fbe5e2d194',
+        material,
+        studentId: user.id,
+        studentName: user.full_name
+      });
+
+      if (!res.alreadyStudied && res.log) {
+        setMyPointLogs(prev => [res.log!, ...prev.filter(l => l.id !== res.log!.id)]);
+        confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+        setPointNotificationToast({
+          show: true,
+          title: '⭐ +1 Sao chăm chỉ xem bài giảng!',
+          reason: `Em đã học bài: ${material.title}`,
+          icon: '📖',
+          pts: 1
+        });
+        setTimeout(() => setPointNotificationToast(null), 5000);
+      }
+    } catch (err) {
+      console.warn('Lỗi ghi nhận đã học bài giảng:', err);
+    } finally {
+      setMarkingMaterialId(null);
+    }
+  };
+
   // HỎI TRỢ LÝ TOÁN HỌC AI
   const handleSendAiMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1283,7 +1342,7 @@ export const StudentDashboard: React.FC = () => {
                   myPointLogs.map((log, lIdx) => (
                     <div key={log.id || lIdx} className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/50 text-xs flex items-center justify-between gap-2 shadow-xs">
                       <div>
-                        <span className="font-extrabold text-slate-900">{log.icon || '⭐'} {log.reason}</span>
+                        <span className="font-extrabold text-slate-900">{log.icon || '⭐'} {cleanReasonForDisplay(log.reason)}</span>
                         <p className="text-[10px] font-bold text-slate-500">
                           {log.created_at ? new Date(log.created_at).toLocaleDateString('vi-VN') + ' ' + new Date(log.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : 'Vừa xong'}
                         </p>
@@ -1857,92 +1916,133 @@ export const StudentDashboard: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                {filteredMaterials.map(m => (
-                  <div key={m.id} className="p-4 rounded-3xl border-2 border-amber-200 bg-amber-50/40 space-y-3 flex flex-col justify-between hover:shadow-md transition-all">
+                {filteredMaterials.map(m => {
+                  const isStudied = studiedMaterialIds.includes(m.id);
+                  return (
+                  <div
+                    key={m.id}
+                    className={`p-4 rounded-3xl border-2 space-y-3 flex flex-col justify-between hover:shadow-md transition-all ${
+                      isStudied ? 'border-emerald-300 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40'
+                    }`}
+                  >
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="px-2.5 py-1 bg-amber-500 text-white text-[10px] font-black rounded-xl tracking-wider">
-                          {getMaterialBadgeLabel(m)}
-                        </span>
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2.5 py-1 bg-amber-500 text-white text-[10px] font-black rounded-xl tracking-wider">
+                            {getMaterialBadgeLabel(m)}
+                          </span>
+                          {isStudied ? (
+                            <span className="px-2.5 py-1 bg-emerald-600 text-white text-[10px] font-black rounded-xl flex items-center gap-1 shadow-2xs">
+                              ✓ Đã học (+1 ⭐)
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-yellow-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold rounded-xl">
+                              Xem bài +1 ⭐
+                            </span>
+                          )}
+                        </div>
                         <span className="text-[10px] font-bold text-slate-400">
                           {m.created_at ? new Date(m.created_at).toLocaleDateString('vi-VN') : 'Mới đăng'}
                         </span>
                       </div>
 
-                    <h4 className="font-black text-sm text-slate-900 line-clamp-2">{m.title}</h4>
-                    {m.description && <p className="text-xs font-bold text-slate-600 line-clamp-2">{m.description}</p>}
-                  </div>
+                      <h4 className="font-black text-sm text-slate-900 line-clamp-2">{m.title}</h4>
+                      {m.description && <p className="text-xs font-bold text-slate-600 line-clamp-2">{m.description}</p>}
+                    </div>
 
-                  <div className="pt-2 border-t border-amber-200/60 space-y-2">
-                    {(() => {
-                      const url = m.file_url || '';
-                      const lowerUrl = url.toLowerCase();
-                      const isVideo = m.file_type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(lowerUrl);
-                      const isImage = m.file_type === 'image' || /\.(png|jpe?g|gif|webp|svg|bmp)(\?|$)/i.test(lowerUrl);
-                      const isPdf = lowerUrl.includes('.pdf');
-                      const isOffice = m.file_type === 'ppt' || m.file_type === 'word' || /\.(pptx?|docx?)(\?|$)/i.test(lowerUrl);
+                    <div className="pt-2 border-t border-amber-200/60 space-y-2">
+                      {(() => {
+                        const url = m.file_url || '';
+                        const lowerUrl = url.toLowerCase();
+                        const isVideo = m.file_type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(lowerUrl);
+                        const isImage = m.file_type === 'image' || /\.(png|jpe?g|gif|webp|svg|bmp)(\?|$)/i.test(lowerUrl);
+                        const isPdf = lowerUrl.includes('.pdf');
+                        const isOffice = m.file_type === 'ppt' || m.file_type === 'word' || /\.(pptx?|docx?)(\?|$)/i.test(lowerUrl);
 
-                      if (isVideo) {
+                        if (isVideo) {
+                          return (
+                            <div className="space-y-2">
+                              <video
+                                controls
+                                src={url}
+                                onEnded={() => handleMarkMaterialStudied(m)}
+                                className="w-full h-36 rounded-2xl border border-amber-300 object-cover bg-black"
+                              />
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={() => handleMarkMaterialStudied(m)}
+                                className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow"
+                              >
+                                ▶️ Xem Video Toàn Màn Hình
+                              </a>
+                            </div>
+                          );
+                        }
+
                         return (
                           <div className="space-y-2">
-                            <video controls src={url} className="w-full h-36 rounded-2xl border border-amber-300 object-cover bg-black" />
+                            {isImage && url ? (
+                              <div
+                                onClick={() => {
+                                  setPreviewImageUrl(url);
+                                  handleMarkMaterialStudied(m);
+                                }}
+                                className="relative group w-full h-36 rounded-2xl border border-amber-300 overflow-hidden bg-white cursor-pointer"
+                                title="Bấm vào ảnh để phóng to và nhận +1 sao chăm chỉ"
+                              >
+                                <img
+                                  src={url}
+                                  alt={m.title}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                                <span className="absolute bottom-2 right-2 bg-slate-900/70 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg opacity-90 group-hover:opacity-100">
+                                  🔍 Phóng to
+                                </span>
+                              </div>
+                            ) : isPdf && url ? (
+                              <iframe
+                                src={`${url}#toolbar=0&navpanes=0`}
+                                title={m.title}
+                                className="w-full h-36 rounded-2xl border border-amber-300 bg-white"
+                              />
+                            ) : isOffice && url.startsWith('http') ? (
+                              <iframe
+                                src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`}
+                                title={m.title}
+                                className="w-full h-36 rounded-2xl border border-amber-300 bg-white"
+                              />
+                            ) : null}
+
                             <a
                               href={url}
                               target="_blank"
                               rel="noreferrer"
-                              className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow"
+                              onClick={() => handleMarkMaterialStudied(m)}
+                              className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow flex items-center justify-center gap-1.5"
                             >
-                              ▶️ Xem Video Toàn Màn Hình
+                              <BookOpen className="w-4 h-4" /> [MỞ XEM BÀI GIẢNG / TỆP]
                             </a>
                           </div>
                         );
-                      }
+                      })()}
 
-                      return (
-                        <div className="space-y-2">
-                          {isImage && url ? (
-                            <div
-                              onClick={() => setPreviewImageUrl(url)}
-                              className="relative group w-full h-36 rounded-2xl border border-amber-300 overflow-hidden bg-white cursor-pointer"
-                              title="Bấm vào ảnh để phóng to"
-                            >
-                              <img
-                                src={url}
-                                alt={m.title}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                              <span className="absolute bottom-2 right-2 bg-slate-900/70 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg opacity-90 group-hover:opacity-100">
-                                🔍 Phóng to
-                              </span>
-                            </div>
-                          ) : isPdf && url ? (
-                            <iframe
-                              src={`${url}#toolbar=0&navpanes=0`}
-                              title={m.title}
-                              className="w-full h-36 rounded-2xl border border-amber-300 bg-white"
-                            />
-                          ) : isOffice && url.startsWith('http') ? (
-                            <iframe
-                              src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`}
-                              title={m.title}
-                              className="w-full h-36 rounded-2xl border border-amber-300 bg-white"
-                            />
-                          ) : null}
-
-                          <a
-                            href={url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow flex items-center justify-center gap-1.5"
-                          >
-                            <BookOpen className="w-4 h-4" /> [MỞ XEM BÀI GIẢNG / TỆP]
-                          </a>
-                        </div>
-                      );
-                    })()}
+                      {!isStudied && (
+                        <button
+                          type="button"
+                          disabled={markingMaterialId === m.id}
+                          onClick={() => handleMarkMaterialStudied(m)}
+                          className="w-full py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-extrabold rounded-2xl text-xs border border-emerald-300 flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>{markingMaterialId === m.id ? 'Đang ghi nhận...' : 'Em đã xem bài giảng (+1 ⭐)'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

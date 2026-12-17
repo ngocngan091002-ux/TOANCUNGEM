@@ -19,6 +19,11 @@ import {
   getMaterialBadgeLabel,
   filterLearningMaterials
 } from '../../utils/materialFilters';
+import {
+  MaterialStudyRecord,
+  getClassMaterialStudyRecords,
+  cleanReasonForDisplay
+} from '../../services/materialStudyService';
 import { useAuth } from '../../context/AuthContext';
 import { 
   Plus, Users, BookOpen, Gamepad2, 
@@ -619,6 +624,8 @@ export const TeacherDashboard: React.FC = () => {
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [materialFilter, setMaterialFilter] = useState<MaterialFilterCategory>('all');
   const [materialSearch, setMaterialSearch] = useState<string>('');
+  const [materialStudyRecords, setMaterialStudyRecords] = useState<MaterialStudyRecord[]>([]);
+  const [selectedViewMaterial, setSelectedViewMaterial] = useState<LearningMaterial | null>(null);
 
   // HÀM ĐỔI ĐÁP ÁN ĐÚNG KHI GIÁO VIÊN BẤM VÀO NÚT CHỌN ĐÁP ÁN A, B, C, D
   const handleToggleCorrectAnswer = (qIndex: number, optId: string) => {
@@ -798,6 +805,24 @@ export const TeacherDashboard: React.FC = () => {
     }
   }, [activeTab, selectedClass, selectedViewAssignment, students]);
 
+  useEffect(() => {
+    if (selectedClass && activeTab === 'materials' && materials.length > 0) {
+      getClassMaterialStudyRecords(selectedClass.id, materials).then(records => {
+        setMaterialStudyRecords(records);
+      });
+
+      const unsubscribe = subscribeToSubmissions(() => {
+        getClassMaterialStudyRecords(selectedClass.id, materials).then(records => {
+          setMaterialStudyRecords(records);
+        });
+      });
+
+      return () => {
+        unsubscribe();
+      };
+    }
+  }, [activeTab, selectedClass, materials]);
+
   const loadTeacherClasses = async () => {
     try {
       const cls = await getTeacherClasses(user?.id || '');
@@ -843,6 +868,9 @@ export const TeacherDashboard: React.FC = () => {
 
       const m = await getLearningMaterials(classId);
       setMaterials(m);
+      getClassMaterialStudyRecords(classId, m).then(records => {
+        setMaterialStudyRecords(records);
+      });
 
       const g = await getGames(classId);
       setGames(g);
@@ -2437,7 +2465,7 @@ export const TeacherDashboard: React.FC = () => {
                           <div>
                             <span className="font-black text-slate-900">{displayName}</span>
                             <p className="text-[10px] font-bold text-slate-500">
-                              {log.icon || '⭐'} {log.reason} • {log.created_at ? new Date(log.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' ' + new Date(log.created_at).toLocaleDateString('vi-VN') : 'Vừa xong'}
+                              {log.icon || '⭐'} {cleanReasonForDisplay(log.reason)} • {log.created_at ? new Date(log.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' ' + new Date(log.created_at).toLocaleDateString('vi-VN') : 'Vừa xong'}
                             </p>
                           </div>
                           <span className={`px-2 py-0.5 rounded-lg text-xs font-black ${log.points_change >= 0 ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'}`}>
@@ -2736,11 +2764,28 @@ export const TeacherDashboard: React.FC = () => {
                     </div>
                   );
                 }
-                return filteredMaterials.map(m => (
+                return filteredMaterials.map(m => {
+                  const totalStudentsCount = students.length > 0 ? students.length : 32;
+                  const viewedStudentsCount = materialStudyRecords.filter(
+                    r => r.materialId === m.id && (students.length === 0 || students.some(st => st.id === r.studentId))
+                  ).length;
+
+                  return (
                   <div key={m.id} className="p-4 rounded-2xl border border-amber-200 bg-amber-50/40 space-y-3 flex flex-col justify-between">
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="px-2 py-0.5 bg-amber-200 text-amber-900 text-[10px] font-black rounded-md">{getMaterialBadgeLabel(m)}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 bg-amber-200 text-amber-900 text-[10px] font-black rounded-md">{getMaterialBadgeLabel(m)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedViewMaterial(m)}
+                            className="px-2.5 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border border-emerald-300 text-[10px] font-black rounded-md flex items-center gap-1 cursor-pointer transition-all"
+                            title="Bấm xem danh sách học sinh đã học bài giảng này"
+                          >
+                            <Eye className="w-3 h-3 text-emerald-700" />
+                            <span>Đã xem: {viewedStudentsCount} / {totalStudentsCount} HS</span>
+                          </button>
+                        </div>
                         <button
                           onClick={async () => {
                             if (!window.confirm(`⚠️ Thầy/Cô có chắc chắn muốn xóa học liệu "${m.title}"?`)) return;
@@ -2816,17 +2861,28 @@ export const TeacherDashboard: React.FC = () => {
                         return null;
                       })()}
 
-                      <a
-                        href={m.file_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-xs text-center shadow block transition-all"
-                      >
-                        📖 [MỞ XEM TỆP BÀI GIẢNG]
-                      </a>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        <a
+                          href={m.file_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-xs text-center shadow block transition-all"
+                        >
+                          📖 [MỞ XEM TỆP BÀI GIẢNG]
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedViewMaterial(m)}
+                          className="w-full py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-extrabold rounded-xl text-[11px] border border-emerald-300 flex items-center justify-center gap-1 cursor-pointer transition-all"
+                        >
+                          <Users className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Chi tiết học sinh đã xem ({viewedStudentsCount}/{totalStudentsCount})</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ));
+                  );
+                });
               })()}
             </div>
           </div>
@@ -4185,6 +4241,134 @@ export const TeacherDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ⭐ 7. MODAL CHI TIẾT HỌC SINH ĐÃ XEM BÀI GIẢNG / HỌC LIỆU */}
+      {selectedViewMaterial && (() => {
+        const totalStudentsCount = students.length > 0 ? students.length : 32;
+        const recordsForMat = materialStudyRecords.filter(r => r.materialId === selectedViewMaterial.id);
+        const recordByStudentId = new Map<string, MaterialStudyRecord>();
+        recordsForMat.forEach(r => recordByStudentId.set(r.studentId, r));
+
+        const studiedStudents = students.filter(st => recordByStudentId.has(st.id));
+        const unstudiedStudents = students.filter(st => !recordByStudentId.has(st.id));
+        const percent = Math.min(100, Math.round((studiedStudents.length / (totalStudentsCount || 1)) * 100));
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl border-4 border-amber-300 w-full max-w-3xl max-h-[90vh] shadow-2xl flex flex-col overflow-hidden animate-fadeIn">
+              <div className="p-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white flex items-center justify-between shadow-md">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-white/20 rounded-2xl">
+                    <BookOpen className="w-6 h-6 text-emerald-100" />
+                  </div>
+                  <div>
+                    <h3 className="font-black text-base sm:text-lg">📖 THỐNG KÊ HỌC SINH ĐÃ XEM BÀI GIẢNG</h3>
+                    <span className="text-xs font-bold text-emerald-100 block">
+                      Học liệu: {selectedViewMaterial.title}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedViewMaterial(null)}
+                  className="p-2 bg-emerald-800/70 hover:bg-emerald-900 text-white rounded-2xl transition-all cursor-pointer"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto flex-1 space-y-5">
+                <div className="p-4 bg-emerald-50/90 rounded-3xl border-2 border-emerald-200 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
+                  <div>
+                    <span className="text-[11px] font-black text-emerald-900 uppercase tracking-wider block">
+                      TIẾN ĐỘ XEM BÀI TRƯỚC KHI LÀM BÀI TẬP TUẦN:
+                    </span>
+                    <span className="text-lg font-black text-emerald-950">
+                      ✓ Đã học: {studiedStudents.length} / {totalStudentsCount} học sinh ({percent}%)
+                    </span>
+                  </div>
+                  <div className="w-full sm:w-56 bg-emerald-200/80 rounded-full h-4 overflow-hidden border border-emerald-300 shadow-inner p-0.5">
+                    <div
+                      className="bg-gradient-to-r from-emerald-500 to-teal-500 h-full rounded-full transition-all duration-700 shadow"
+                      style={{ width: `${percent}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* CỘT ĐÃ XEM */}
+                  <div className="p-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 space-y-2.5">
+                    <h4 className="text-xs font-black text-emerald-900 uppercase flex items-center justify-between">
+                      <span>✓ Đã xem bài giảng ({studiedStudents.length})</span>
+                      <span className="text-[10px] bg-emerald-600 text-white px-2 py-0.5 rounded-lg">+1 ⭐ chăm chỉ</span>
+                    </h4>
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {studiedStudents.length === 0 ? (
+                        <p className="text-xs font-bold text-slate-500 italic py-4 text-center">
+                          Chưa có học sinh nào mở xem học liệu này.
+                        </p>
+                      ) : (
+                        studiedStudents.map(st => {
+                          const rec = recordByStudentId.get(st.id);
+                          const timeStr = rec?.studiedAt
+                            ? new Date(rec.studiedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) +
+                              ' ' +
+                              new Date(rec.studiedAt).toLocaleDateString('vi-VN')
+                            : '';
+                          return (
+                            <div key={st.id} className="p-2.5 bg-white rounded-xl border border-emerald-200 flex items-center justify-between gap-2 text-xs shadow-2xs">
+                              <div>
+                                <span className="font-black text-slate-900 block">{st.full_name}</span>
+                                <span className="text-[10px] font-bold text-emerald-700">🕒 {timeStr}</span>
+                              </div>
+                              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-900 font-black text-[10px] rounded-lg">
+                                ✓ Đã học
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* CỘT CHƯA XEM */}
+                  <div className="p-4 rounded-2xl border-2 border-rose-200 bg-rose-50/40 space-y-2.5">
+                    <h4 className="text-xs font-black text-rose-900 uppercase flex items-center justify-between">
+                      <span>⏳ Chưa xem bài ({unstudiedStudents.length})</span>
+                    </h4>
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {unstudiedStudents.length === 0 ? (
+                        <p className="text-xs font-bold text-emerald-700 py-4 text-center">
+                          🎉 Tuyệt vời! 100% học sinh trong lớp đã xem bài giảng này!
+                        </p>
+                      ) : (
+                        unstudiedStudents.map(st => (
+                          <div key={st.id} className="p-2.5 bg-white rounded-xl border border-rose-200 flex items-center justify-between gap-2 text-xs shadow-2xs">
+                            <span className="font-bold text-slate-800">{st.full_name}</span>
+                            <span className="px-2 py-0.5 bg-rose-100 text-rose-800 font-extrabold text-[10px] rounded-lg">
+                              Chưa xem
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-slate-50 border-t flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setSelectedViewMaterial(null)}
+                  className="px-6 py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs rounded-xl shadow cursor-pointer"
+                >
+                  Đóng Cửa Sổ
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
