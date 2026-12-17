@@ -12,6 +12,13 @@ import {
 import { exportClassToExcel, parseStudentExcel } from '../../services/excelService';
 import { suggestGrade2Questions, suggestGradingAndRemark, analyzeStudentWeaknesses } from '../../services/aiService';
 import { extractTextFromFile, parseQuestionsFromRawText } from '../../services/quizParserService';
+import {
+  MaterialFilterCategory,
+  MATERIAL_FILTER_TABS,
+  getMaterialCategory,
+  getMaterialBadgeLabel,
+  filterLearningMaterials
+} from '../../utils/materialFilters';
 import { useAuth } from '../../context/AuthContext';
 import { 
   Plus, Users, BookOpen, Gamepad2, 
@@ -610,6 +617,8 @@ export const TeacherDashboard: React.FC = () => {
   };
 
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [materialFilter, setMaterialFilter] = useState<MaterialFilterCategory>('all');
+  const [materialSearch, setMaterialSearch] = useState<string>('');
 
   // HÀM ĐỔI ĐÁP ÁN ĐÚNG KHI GIÁO VIÊN BẤM VÀO NÚT CHỌN ĐÁP ÁN A, B, C, D
   const handleToggleCorrectAnswer = (qIndex: number, optId: string) => {
@@ -2645,15 +2654,93 @@ export const TeacherDashboard: React.FC = () => {
 
           <div className="md:col-span-2 bg-white p-6 rounded-3xl border-2 border-amber-200 shadow-md space-y-4">
             <h3 className="text-base font-black text-slate-800">DANH SÁCH HỌC LIỆU TRONG LỚP ({materials.length})</h3>
+
+            {/* THANH NÚT LỌC NHANH THEO LOẠI & TÌM NHANH THEO TUẦN */}
+            {materials.length > 0 && (
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 p-3 bg-amber-50/70 rounded-2xl border border-amber-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {MATERIAL_FILTER_TABS.map(tab => {
+                    const isActive = materialFilter === tab.id;
+                    const count = tab.id === 'all'
+                      ? materials.length
+                      : materials.filter(m => getMaterialCategory(m) === tab.id).length;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setMaterialFilter(tab.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+                          isActive
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md ring-2 ring-amber-300'
+                            : 'bg-white text-slate-700 border border-amber-200 hover:bg-amber-100 hover:text-amber-950'
+                        }`}
+                      >
+                        <span>{tab.icon}</span>
+                        <span>{tab.label}</span>
+                        <span className={`px-1.5 py-0.5 rounded-lg text-[10px] font-black ${
+                          isActive ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-900'
+                        }`}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="relative min-w-[200px]">
+                  <input
+                    type="text"
+                    value={materialSearch}
+                    onChange={(e) => setMaterialSearch(e.target.value)}
+                    placeholder="🔍 Tìm theo tuần / tên bài..."
+                    className="w-full pl-3 pr-7 py-1.5 bg-white border border-amber-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                  {materialSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setMaterialSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 text-xs font-black cursor-pointer"
+                      title="Xóa tìm kiếm"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {materials.length === 0 ? (
-                <p className="col-span-2 text-xs font-bold text-slate-500 italic text-center py-8">Chưa có học liệu nào trong lớp học này. Thầy/Cô hãy chọn tệp bên trái để đăng!</p>
-              ) : (
-                materials.map(m => (
+              {(() => {
+                const filteredMaterials = filterLearningMaterials(materials, materialFilter, materialSearch);
+                if (materials.length === 0) {
+                  return (
+                    <p className="col-span-2 text-xs font-bold text-slate-500 italic text-center py-8">
+                      Chưa có học liệu nào trong lớp học này. Thầy/Cô hãy chọn tệp bên trái để đăng!
+                    </p>
+                  );
+                }
+                if (filteredMaterials.length === 0) {
+                  return (
+                    <div className="col-span-2 bg-amber-50/60 p-6 rounded-2xl text-center space-y-2 border border-amber-200">
+                      <p className="text-xs font-black text-slate-700">Không có học liệu nào khớp với bộ lọc hiện tại.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMaterialFilter('all');
+                          setMaterialSearch('');
+                        }}
+                        className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-xs shadow cursor-pointer"
+                      >
+                        📚 Xem tất cả ({materials.length})
+                      </button>
+                    </div>
+                  );
+                }
+                return filteredMaterials.map(m => (
                   <div key={m.id} className="p-4 rounded-2xl border border-amber-200 bg-amber-50/40 space-y-3 flex flex-col justify-between">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="px-2 py-0.5 bg-amber-200 text-amber-900 text-[10px] font-black rounded-md uppercase">{m.file_type || 'Tệp'}</span>
+                        <span className="px-2 py-0.5 bg-amber-200 text-amber-900 text-[10px] font-black rounded-md">{getMaterialBadgeLabel(m)}</span>
                         <button
                           onClick={async () => {
                             if (!window.confirm(`⚠️ Thầy/Cô có chắc chắn muốn xóa học liệu "${m.title}"?`)) return;
@@ -2739,8 +2826,8 @@ export const TeacherDashboard: React.FC = () => {
                       </a>
                     </div>
                   </div>
-                ))
-              )}
+                ));
+              })()}
             </div>
           </div>
         </div>
