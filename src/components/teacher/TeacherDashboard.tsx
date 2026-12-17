@@ -3414,19 +3414,12 @@ export const TeacherDashboard: React.FC = () => {
 
               {selectedViewAssignment.questions && selectedViewAssignment.questions.length > 0 ? (
                 selectedViewAssignment.questions.map((q, idx) => {
-                  const totalQ = selectedViewAssignment.questions!.length;
-                  const calcPoints = (q.points && q.points > 0 && (totalQ === 1 || q.points < 10)) 
-                    ? q.points 
-                    : Math.round((10 / (totalQ || 1)) * 10) / 10;
                   const cleanText = q.question_text.replace(/^câu\s*\d+\s*:\s*/i, '');
 
                   return (
                     <div key={q.id || idx} className="p-4 rounded-2xl border-2 border-amber-200 bg-amber-50/50 space-y-3">
                       <div className="flex items-center justify-between text-xs font-black text-amber-900">
                         <span>CÂU {idx + 1}: {cleanText}</span>
-                        <span className="bg-amber-200 px-2.5 py-1 rounded-xl text-[11px] font-black text-amber-950 border border-amber-300">
-                          {calcPoints} Điểm
-                        </span>
                       </div>
 
                     {q.image_url && (
@@ -3782,10 +3775,6 @@ export const TeacherDashboard: React.FC = () => {
 
                 {selectedStudentDetail.questions && selectedStudentDetail.questions.length > 0 ? (
                   selectedStudentDetail.questions.map((q, idx) => {
-                    const totalQ = selectedStudentDetail.questions!.length;
-                    const questionPoints = (q.points && q.points > 0 && (totalQ === 1 || q.points < 10))
-                      ? q.points
-                      : Math.round((10 / (totalQ || 1)) * 10) / 10;
                     const resp = selectedStudentDetail.submission?.responses?.find((r: any) => r.question_id === q.id);
                     const userSelectedOptions: string[] = resp?.selected_options || [];
                     const correctAnswers: string[] = q.correct_answers || [];
@@ -3841,7 +3830,7 @@ export const TeacherDashboard: React.FC = () => {
                           }`}>
                             {q.question_type === 'essay'
                               ? (isCorrect ? '📝 ĐÃ NỘP BÀI GIẢI' : '⚠️ CHƯA NỘP')
-                              : (isCorrect ? `🟢 ĐÚNG (+${questionPoints} Điểm)` : '🔴 SAI (0 Điểm)')}
+                              : (isCorrect ? '🟢 ĐÚNG' : '🔴 SAI')}
                           </span>
                         </div>
 
