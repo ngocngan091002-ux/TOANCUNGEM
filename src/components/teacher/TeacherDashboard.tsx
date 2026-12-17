@@ -2604,12 +2604,27 @@ export const TeacherDashboard: React.FC = () => {
                   <span className="truncate">
                     {matFile ? `📁 ${matFile.name}` : '📂 BẤM VÀO ĐÂY ĐỂ CHỌN FILE TỆP'}
                   </span>
-                  <input
-                    type="file"
-                    required
-                    onChange={(e) => e.target.files && setMatFile(e.target.files[0])}
-                    className="hidden"
-                  />
+                      <input
+                        type="file"
+                        required
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            const f = e.target.files[0];
+                            setMatFile(f);
+                            const ext = (f.name.split('.').pop() || '').toLowerCase();
+                            if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext) || f.type.startsWith('image/')) {
+                              setMatType('image');
+                            } else if (['mp4', 'webm', 'mov'].includes(ext) || f.type.startsWith('video/')) {
+                              setMatType('video');
+                            } else if (['ppt', 'pptx'].includes(ext)) {
+                              setMatType('ppt');
+                            } else if (['doc', 'docx', 'pdf'].includes(ext)) {
+                              setMatType('word');
+                            }
+                          }
+                        }}
+                        className="hidden"
+                      />
                 </label>
                 {matFile && (
                   <p className="text-[10px] font-bold text-emerald-700 text-center">
@@ -2662,9 +2677,57 @@ export const TeacherDashboard: React.FC = () => {
                     </div>
 
                     <div className="pt-2 border-t border-amber-200/60 space-y-2">
-                      {m.file_type === 'video' || (m.file_url && m.file_url.includes('.mp4')) ? (
-                        <video controls src={m.file_url} className="w-full h-32 rounded-xl border border-amber-300 object-cover bg-black" />
-                      ) : null}
+                      {(() => {
+                        const url = m.file_url || '';
+                        const lowerUrl = url.toLowerCase();
+                        const isVideo = m.file_type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(lowerUrl);
+                        const isImage = m.file_type === 'image' || /\.(png|jpe?g|gif|webp|svg|bmp)(\?|$)/i.test(lowerUrl);
+                        const isPdf = lowerUrl.includes('.pdf');
+                        const isOffice = m.file_type === 'ppt' || m.file_type === 'word' || /\.(pptx?|docx?)(\?|$)/i.test(lowerUrl);
+
+                        if (isVideo) {
+                          return (
+                            <video controls src={url} className="w-full h-36 rounded-xl border border-amber-300 object-cover bg-black" />
+                          );
+                        }
+                        if (isImage && url) {
+                          return (
+                            <div
+                              onClick={() => setPreviewImageUrl(url)}
+                              className="relative group w-full h-36 rounded-xl border border-amber-300 overflow-hidden bg-white cursor-pointer"
+                              title="Bấm vào ảnh để phóng to"
+                            >
+                              <img
+                                src={url}
+                                alt={m.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <span className="absolute bottom-2 right-2 bg-slate-900/70 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg opacity-90 group-hover:opacity-100">
+                                🔍 Phóng to
+                              </span>
+                            </div>
+                          );
+                        }
+                        if (isPdf && url) {
+                          return (
+                            <iframe
+                              src={`${url}#toolbar=0&navpanes=0`}
+                              title={m.title}
+                              className="w-full h-36 rounded-xl border border-amber-300 bg-white"
+                            />
+                          );
+                        }
+                        if (isOffice && url.startsWith('http')) {
+                          return (
+                            <iframe
+                              src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`}
+                              title={m.title}
+                              className="w-full h-36 rounded-xl border border-amber-300 bg-white"
+                            />
+                          );
+                        }
+                        return null;
+                      })()}
 
                       <a
                         href={m.file_url}

@@ -1793,29 +1793,73 @@ export const StudentDashboard: React.FC = () => {
                     {m.description && <p className="text-xs font-bold text-slate-600 line-clamp-2">{m.description}</p>}
                   </div>
 
-                  <div className="pt-2 border-t border-amber-200/60">
-                    {m.file_type === 'video' || (m.file_url && m.file_url.includes('.mp4')) ? (
-                      <div className="space-y-2">
-                        <video controls src={m.file_url} className="w-full h-36 rounded-2xl border border-amber-300 object-cover bg-black" />
-                        <a
-                          href={m.file_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow"
-                        >
-                          ▶️ Xem Video Toàn Màn Hình
-                        </a>
-                      </div>
-                    ) : (
-                      <a
-                        href={m.file_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow flex items-center justify-center gap-1.5"
-                      >
-                        <BookOpen className="w-4 h-4" /> [MỞ XEM BÀI GIẢNG / TỆP]
-                      </a>
-                    )}
+                  <div className="pt-2 border-t border-amber-200/60 space-y-2">
+                    {(() => {
+                      const url = m.file_url || '';
+                      const lowerUrl = url.toLowerCase();
+                      const isVideo = m.file_type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(lowerUrl);
+                      const isImage = m.file_type === 'image' || /\.(png|jpe?g|gif|webp|svg|bmp)(\?|$)/i.test(lowerUrl);
+                      const isPdf = lowerUrl.includes('.pdf');
+                      const isOffice = m.file_type === 'ppt' || m.file_type === 'word' || /\.(pptx?|docx?)(\?|$)/i.test(lowerUrl);
+
+                      if (isVideo) {
+                        return (
+                          <div className="space-y-2">
+                            <video controls src={url} className="w-full h-36 rounded-2xl border border-amber-300 object-cover bg-black" />
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow"
+                            >
+                              ▶️ Xem Video Toàn Màn Hình
+                            </a>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="space-y-2">
+                          {isImage && url ? (
+                            <div
+                              onClick={() => setPreviewImageUrl(url)}
+                              className="relative group w-full h-36 rounded-2xl border border-amber-300 overflow-hidden bg-white cursor-pointer"
+                              title="Bấm vào ảnh để phóng to"
+                            >
+                              <img
+                                src={url}
+                                alt={m.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <span className="absolute bottom-2 right-2 bg-slate-900/70 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg opacity-90 group-hover:opacity-100">
+                                🔍 Phóng to
+                              </span>
+                            </div>
+                          ) : isPdf && url ? (
+                            <iframe
+                              src={`${url}#toolbar=0&navpanes=0`}
+                              title={m.title}
+                              className="w-full h-36 rounded-2xl border border-amber-300 bg-white"
+                            />
+                          ) : isOffice && url.startsWith('http') ? (
+                            <iframe
+                              src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`}
+                              title={m.title}
+                              className="w-full h-36 rounded-2xl border border-amber-300 bg-white"
+                            />
+                          ) : null}
+
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow flex items-center justify-center gap-1.5"
+                          >
+                            <BookOpen className="w-4 h-4" /> [MỞ XEM BÀI GIẢNG / TỆP]
+                          </a>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               ))}
