@@ -62,13 +62,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         profile = fallbackProfile;
       } else {
-        // Đồng bộ lại ID profile cho trùng với sessionUser.id
+        // Luôn giữ nguyên profile.id thực tế trong bảng profiles để khớp 100% khóa ngoại với class_members, task_completions, assignment_submissions, student_points_log
         if (profile.id !== sessionUser.id) {
-          try {
-            await supabaseAdmin.from('profiles').update({ id: sessionUser.id }).eq('email', email);
+          const { error: syncErr } = await supabaseAdmin
+            .from('profiles')
+            .update({ id: sessionUser.id })
+            .eq('email', email);
+          if (!syncErr) {
             profile.id = sessionUser.id;
-          } catch (e) {
-            console.warn('Sync profile ID error:', e);
           }
         }
       }
@@ -273,7 +274,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user) {
-        let profile = await getCurrentProfile(data.user.id);
+        let profile = await getProfileByIdOrEmail(data.user.id, cleanEmail);
         const metaFullName = data.user.user_metadata?.full_name || data.user.user_metadata?.name;
 
         if (!profile) {

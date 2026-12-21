@@ -1,4 +1,4 @@
-import { supabaseAdmin, addStudentPointLog } from './supabase';
+import { supabaseAdmin } from './supabase';
 import { LearningMaterial, PointLogRecord } from '../types';
 
 export interface MaterialStudyRecord {
@@ -28,8 +28,76 @@ export function cleanReasonForDisplay(reason?: string): string {
 }
 
 /**
+ * Tra cứu chính xác Profile UUID của học sinh trong bảng profiles
+ * (Cùng một cơ chế tuần tự 100% như markTaskCompleted của Nhiệm vụ hằng ngày)
+ */
+export async function resolveValidStudentProfile(params: {
+  studentId?: string;
+  email?: string;
+  studentCode?: string;
+  fullName?: string;
+}): Promise<{ id: string; full_name: string; student_code?: string; role?: string } | null> {
+  const { studentId, email, studentCode, fullName } = params;
+  const isUuid = (id?: string) => !!id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id.trim());
+
+  // 1. Theo UUID trực tiếp trong bảng profiles
+  if (isUuid(studentId)) {
+    const { data: byId } = await supabaseAdmin
+      .from('profiles')
+      .select('id, full_name, student_code, role')
+      .eq('id', studentId!.trim())
+      .maybeSingle();
+    if (byId && byId.role === 'student') return byId;
+  }
+
+  // 2. Theo Email (khắc phục triệt để trường hợp Auth UUID khác Profile UUID)
+  if (email && email.trim()) {
+    const cleanEmail = email.trim().toLowerCase();
+    const { data: byEmail } = await supabaseAdmin
+      .from('profiles')
+      .select('id, full_name, student_code, role')
+      .ilike('email', cleanEmail)
+      .maybeSingle();
+    if (byEmail && byEmail.role === 'student') return byEmail;
+
+    // Trường hợp đăng nhập bằng email dạng mã học sinh (hs2026_01@...)
+    const codePart = cleanEmail.includes('@') ? cleanEmail.split('@')[0] : cleanEmail;
+    if (codePart) {
+      const { data: byEmailCode } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, student_code, role')
+        .ilike('student_code', codePart)
+        .maybeSingle();
+      if (byEmailCode && byEmailCode.role === 'student') return byEmailCode;
+    }
+  }
+
+  // 3. Theo Mã học sinh (student_code)
+  if (studentCode && studentCode.trim()) {
+    const { data: byCode } = await supabaseAdmin
+      .from('profiles')
+      .select('id, full_name, student_code, role')
+      .ilike('student_code', studentCode.trim())
+      .maybeSingle();
+    if (byCode && byCode.role === 'student') return byCode;
+  }
+
+  // 4. Theo Họ và Tên học sinh
+  if (fullName && fullName.trim()) {
+    const { data: byName } = await supabaseAdmin
+      .from('profiles')
+      .select('id, full_name, student_code, role')
+      .eq('role', 'student')
+      .ilike('full_name', fullName.trim())
+      .maybeSingle();
+    if (byName) return byName;
+  }
+
+  return null;
+}
+
+/**
  * Tải toàn bộ danh sách lượt học sinh đã xem/học học liệu trong lớp
- * (Truy vấn trực tiếp không dùng ambiguous FK embed để tránh lỗi PostgREST PGRST201)
  */
 export async function getClassMaterialStudyRecords(
   classId: string,
@@ -63,7 +131,6 @@ export async function getClassMaterialStudyRecords(
     console.warn('getClassMaterialStudyRecords warning:', err);
   }
 
-  // Tra cứu thông tin họ tên & mã học sinh từ bảng profiles riêng biệt (an toàn 100%)
   const uniqueStudentIds = Array.from(new Set(rows.map(r => r.student_id).filter(Boolean)));
   const profileMap = new Map<string, { full_name?: string; student_code?: string; email?: string; role?: string }>();
   if (uniqueStudentIds.length > 0) {
@@ -90,7 +157,6 @@ export async function getClassMaterialStudyRecords(
     }
     if (!matId || !r.student_id) continue;
 
-    // Bỏ qua bản ghi thử nghiệm của tài khoản Giáo viên / Quản trị viên để không làm lệch sĩ số 32 học sinh
     const prof = profileMap.get(r.student_id);
     if (prof && (prof.role === 'teacher' || prof.role === 'admin' || prof.email === 'ngocngan091002@gmail.com')) {
       continue;
@@ -113,7 +179,7 @@ export async function getClassMaterialStudyRecords(
 }
 
 /**
- * Ghi nhận học sinh đã xem học liệu và cộng +1 sao chăm chỉ (+1 điểm thi đua) đúng 1 lần duy nhất cho mỗi bài giảng
+ * Ghi nhận học sinh đã xem học liệu (xác nhận CSDL lưu thành công 100% như markTaskCompleted)
  */
 export async function recordMaterialStudied(params: {
   classId: string;
@@ -123,90 +189,63 @@ export async function recordMaterialStudied(params: {
   studentEmail?: string;
   studentCode?: string;
   isTeacherPreview?: boolean;
-}): Promise<{ alreadyStudied: boolean; log?: PointLogRecord }> {
+}): Promise<{ savedToDb: boolean; alreadyStudied: boolean; log?: PointLogRecord }> {
   const { classId, material, studentId, studentName, studentEmail, studentCode, isTeacherPreview } = params;
-  if (!studentId || !material?.id) return { alreadyStudied: true };
+  if (!studentId || !material?.id) return { savedToDb: false, alreadyStudied: true };
 
-  const localKey = `toan_cung_em_studied_materials_${studentId}`;
-  let localList: string[] = [];
-  try {
-    localList = JSON.parse(localStorage.getItem(localKey) || '[]');
-  } catch {}
-
-  // Nếu Giáo viên đang dùng chế độ Xem thử giao diện Học sinh -> chỉ lưu thử nghiệm cục bộ, không cộng điểm vào sĩ số lớp
   if (isTeacherPreview) {
-    if (!localList.includes(material.id)) {
-      try {
-        localStorage.setItem(localKey, JSON.stringify([...localList, material.id]));
-      } catch {}
-    }
-    return { alreadyStudied: false };
+    return { savedToDb: false, alreadyStudied: false };
   }
 
-  // Chuẩn hóa UUID thật của học sinh trong bảng profiles (theo id, email hoặc student_code)
-  const isUuid = (val?: string) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
-  let resolvedStudentId = studentId;
-  let resolvedName = studentName || 'Học sinh';
+  // 1. Phân giải chính xác Profile UUID thật của học sinh (y hệt Nhiệm vụ hằng ngày)
+  const validProfile = await resolveValidStudentProfile({
+    studentId,
+    email: studentEmail,
+    studentCode,
+    fullName: studentName
+  });
 
-  try {
-    const orParts: string[] = [];
-    if (isUuid(studentId)) orParts.push(`id.eq.${studentId.trim()}`);
-    if (studentEmail && studentEmail.trim()) orParts.push(`email.ilike.${studentEmail.trim()}`);
-    if (studentCode && studentCode.trim()) orParts.push(`student_code.ilike.${studentCode.trim()}`);
-
-    if (orParts.length > 0) {
-      const { data: prof } = await supabaseAdmin
-        .from('profiles')
-        .select('id, full_name')
-        .or(orParts.join(','))
-        .maybeSingle();
-      if (prof?.id) {
-        resolvedStudentId = prof.id;
-        if (prof.full_name) resolvedName = prof.full_name;
-      }
-    }
-  } catch {}
-
-  // Kiểm tra trực tiếp trên CSDL để chống cộng trùng sao dù đổi thiết bị
-  try {
-    const { data: existing } = await supabaseAdmin
-      .from('student_points_log')
-      .select('id')
-      .eq('student_id', resolvedStudentId)
-      .ilike('reason', `%[MAT:${material.id}]%`)
-      .limit(1);
-
-    if (existing && existing.length > 0) {
-      if (!localList.includes(material.id)) {
-        try {
-          localStorage.setItem(localKey, JSON.stringify([...localList, material.id]));
-        } catch {}
-      }
-      return { alreadyStudied: true };
-    }
-  } catch (err) {
-    if (localList.includes(material.id)) {
-      return { alreadyStudied: true };
-    }
+  if (!validProfile?.id) {
+    console.error('recordMaterialStudied: Không tìm thấy hồ sơ học sinh hợp lệ cho', { studentId, studentEmail, studentCode, studentName });
+    return { savedToDb: false, alreadyStudied: false };
   }
 
-  const log = await addStudentPointLog({
+  // 2. Kiểm tra trực tiếp trên CSDL Supabase (Nguồn sự thật duy nhất - không dùng localStorage để chặn nhầm)
+  const { data: existing, error: checkErr } = await supabaseAdmin
+    .from('student_points_log')
+    .select('id, class_id, student_id, student_name, points_change, stars_change, reason, icon, type, created_at')
+    .eq('student_id', validProfile.id)
+    .ilike('reason', `%[MAT:${material.id}]%`)
+    .limit(1);
+
+  if (!checkErr && existing && existing.length > 0) {
+    return { savedToDb: true, alreadyStudied: true, log: existing[0] as PointLogRecord };
+  }
+
+  // 3. Chèn trực tiếp vào bảng student_points_log với UUID chuẩn của profiles
+  const insertPayload = {
     class_id: classId || '38546e64-1664-4fed-b1ca-82fbe5e2d194',
-    student_id: resolvedStudentId,
-    student_name: resolvedName,
+    student_id: validProfile.id,
+    student_name: validProfile.full_name || studentName || 'Học sinh',
     points_change: 1,
     stars_change: 1,
     reason: buildMaterialReason(material),
     icon: ICON_TAG,
-    type: 'reward',
-    created_by: resolvedStudentId
-  });
+    type: 'reward' as const,
+    created_by: validProfile.id,
+    created_at: new Date().toISOString()
+  };
 
-  if (!localList.includes(material.id)) {
-    try {
-      localStorage.setItem(localKey, JSON.stringify([...localList, material.id]));
-    } catch {}
+  const { data: inserted, error: insErr } = await supabaseAdmin
+    .from('student_points_log')
+    .insert([insertPayload])
+    .select()
+    .single();
+
+  if (insErr || !inserted) {
+    console.error('recordMaterialStudied DB insert error:', insErr);
+    return { savedToDb: false, alreadyStudied: false };
   }
 
-  return { alreadyStudied: false, log };
+  return { savedToDb: true, alreadyStudied: false, log: inserted as PointLogRecord };
 }

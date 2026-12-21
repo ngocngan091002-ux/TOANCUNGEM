@@ -1473,6 +1473,8 @@ export async function addStudentPointLog(payload: {
   class_id?: string;
   student_id: string;
   student_name?: string;
+  student_email?: string;
+  student_code?: string;
   points_change: number;
   stars_change?: number;
   reason: string;
@@ -1483,42 +1485,112 @@ export async function addStudentPointLog(payload: {
   const defaultClassId = payload.class_id || '38546e64-1664-4fed-b1ca-82fbe5e2d194';
   const isUuid = (val?: string) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
 
-  // 1. Chuẩn hóa lấy đúng Profile UUID trong CSDL mà KHÔNG gây lỗi PostgREST 400 UUID syntax
-  let targetStudentId = payload.student_id;
+  // 1. Chuẩn hóa lấy đúng Profile UUID trong bảng profiles (giống hệt cơ chế markTaskCompleted của Nhiệm vụ hằng ngày)
+  let targetStudentId = '';
+  let resolvedName = payload.student_name;
+
   try {
-    const filters: string[] = [];
     if (isUuid(payload.student_id)) {
-      filters.push(`id.eq.${payload.student_id}`);
-    }
-    if (payload.student_id && payload.student_id.trim()) {
-      const cleanId = payload.student_id.trim();
-      filters.push(`email.ilike.${cleanId}`);
-      filters.push(`student_code.ilike.${cleanId}`);
+      const { data: byId } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name')
+        .eq('id', payload.student_id.trim())
+        .maybeSingle();
+      if (byId?.id) {
+        targetStudentId = byId.id;
+        if (!resolvedName && byId.full_name) resolvedName = byId.full_name;
+      }
     }
 
-    if (filters.length > 0) {
-      const { data: prof } = await supabaseAdmin
+    if (!targetStudentId && payload.student_email && payload.student_email.trim()) {
+      const { data: byEmail } = await supabaseAdmin
         .from('profiles')
-        .select('id')
-        .or(filters.join(','))
+        .select('id, full_name')
+        .ilike('email', payload.student_email.trim())
         .maybeSingle();
-      if (prof?.id) {
-        targetStudentId = prof.id;
+      if (byEmail?.id) {
+        targetStudentId = byEmail.id;
+        if (!resolvedName && byEmail.full_name) resolvedName = byEmail.full_name;
+      }
+    }
+
+    if (!targetStudentId && payload.student_code && payload.student_code.trim()) {
+      const { data: byCode } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name')
+        .ilike('student_code', payload.student_code.trim())
+        .maybeSingle();
+      if (byCode?.id) {
+        targetStudentId = byCode.id;
+        if (!resolvedName && byCode.full_name) resolvedName = byCode.full_name;
+      }
+    }
+
+    if (!targetStudentId && payload.student_id && !isUuid(payload.student_id)) {
+      const cleanId = payload.student_id.trim();
+      const { data: byText } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name')
+        .or(`email.ilike.${cleanId},student_code.ilike.${cleanId}`)
+        .maybeSingle();
+      if (byText?.id) {
+        targetStudentId = byText.id;
+        if (!resolvedName && byText.full_name) resolvedName = byText.full_name;
+      }
+    }
+
+    if (!targetStudentId && payload.student_name && payload.student_name.trim()) {
+      const { data: byName } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name')
+        .ilike('full_name', payload.student_name.trim())
+        .maybeSingle();
+      if (byName?.id) {
+        targetStudentId = byName.id;
+        if (byName.full_name) resolvedName = byName.full_name;
       }
     }
   } catch (e) {}
 
-  const insertPayload = {
+  if (!targetStudentId) {
+    targetStudentId = payload.student_id;
+  }
+
+  // Đảm bảo created_by cũng là UUID tồn tại trong bảng profiles để không bao giờ vi phạm khóa ngoại student_points_log_created_by_fkey
+  let safeCreatedBy: string | undefined = undefined;
+  if (payload.created_by && isUuid(payload.created_by)) {
+    if (payload.created_by === targetStudentId) {
+      safeCreatedBy = targetStudentId;
+    } else {
+      try {
+        const { data: creatorProf } = await supabaseAdmin
+          .from('profiles')
+          .select('id')
+          .eq('id', payload.created_by.trim())
+          .maybeSingle();
+        safeCreatedBy = creatorProf?.id || targetStudentId;
+      } catch {
+        safeCreatedBy = targetStudentId;
+      }
+    }
+  } else if (isUuid(targetStudentId)) {
+    safeCreatedBy = targetStudentId;
+  }
+
+  const insertPayload: any = {
     class_id: defaultClassId,
     student_id: targetStudentId,
+    student_name: resolvedName || null,
     points_change: payload.points_change,
     stars_change: payload.stars_change || (payload.type === 'reward' ? Math.max(1, payload.points_change) : -1),
     reason: payload.reason,
     icon: payload.icon || (payload.type === 'reward' ? '⭐' : '⚠️'),
     type: payload.type,
-    created_by: payload.created_by,
     created_at: new Date().toISOString()
   };
+  if (safeCreatedBy) {
+    insertPayload.created_by = safeCreatedBy;
+  }
 
   try {
     const { data, error } = await supabaseAdmin

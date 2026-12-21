@@ -683,21 +683,12 @@ export const StudentDashboard: React.FC = () => {
       const finalLogs = Array.from(mergedMap.values()).sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
       setMyPointLogs(finalLogs);
 
-      // Đồng bộ danh sách học liệu học sinh đã xem từ CSDL (finalLogs) & localStorage
+      // Đồng bộ danh sách học liệu học sinh đã xem 100% từ CSDL (pLogs) để khớp tuyệt đối với trang Giáo viên (giống cơ chế Nhiệm vụ hằng ngày)
       if (user?.id) {
-        const localStudiedKey = `toan_cung_em_studied_materials_${user.id}`;
-        let localStudied: string[] = [];
-        try {
-          localStudied = JSON.parse(localStorage.getItem(localStudiedKey) || '[]');
-        } catch {}
-        const fromLogs = finalLogs
+        const fromDbLogs = pLogs
           .map(l => extractMaterialIdFromLog(l))
           .filter((id): id is string => !!id);
-        const mergedStudied = Array.from(new Set([...localStudied, ...fromLogs]));
-        setStudiedMaterialIds(mergedStudied);
-        try {
-          localStorage.setItem(localStudiedKey, JSON.stringify(mergedStudied));
-        } catch {}
+        setStudiedMaterialIds(Array.from(new Set(fromDbLogs)));
       }
     } catch (err) {
       console.error('Error loading class content:', err);
@@ -1071,13 +1062,12 @@ export const StudentDashboard: React.FC = () => {
     }, 2500);
   };
 
-  // GHI NHẬN HỌC SINH ĐÃ XEM HỌC LIỆU & THƯỞNG +1 SAO CHĂM CHỈ
+  // GHI NHẬN HỌC SINH ĐÃ XEM HỌC LIỆU & THƯỞNG +1 SAO CHĂM CHỈ (ĐỒNG BỘ 100% CSDL GIỐNG NHIỆM VỤ HẰNG NGÀY)
   const handleMarkMaterialStudied = async (material: LearningMaterial) => {
     if (!user?.id) return;
     if (studiedMaterialIds.includes(material.id) || markingMaterialId === material.id) return;
 
     setMarkingMaterialId(material.id);
-    setStudiedMaterialIds(prev => (prev.includes(material.id) ? prev : [...prev, material.id]));
 
     try {
       const res = await recordMaterialStudied({
@@ -1090,17 +1080,26 @@ export const StudentDashboard: React.FC = () => {
         isTeacherPreview
       });
 
-      if (!res.alreadyStudied && res.log) {
-        setMyPointLogs(prev => [res.log!, ...prev.filter(l => l.id !== res.log!.id)]);
-        confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
-        setPointNotificationToast({
-          show: true,
-          title: '⭐ +1 Sao chăm chỉ xem bài giảng!',
-          reason: `Em đã học bài: ${material.title}`,
-          icon: '📖',
-          pts: 1
-        });
-        setTimeout(() => setPointNotificationToast(null), 5000);
+      if (isTeacherPreview) {
+        setStudiedMaterialIds(prev => (prev.includes(material.id) ? prev : [...prev, material.id]));
+        return;
+      }
+
+      // Chỉ khi CSDL Supabase xác nhận lưu thành công (savedToDb === true) mới đổi sang "✓ Đã học" & bắn pháo hoa
+      if (res.savedToDb) {
+        setStudiedMaterialIds(prev => (prev.includes(material.id) ? prev : [...prev, material.id]));
+        if (!res.alreadyStudied && res.log) {
+          setMyPointLogs(prev => [res.log!, ...prev.filter(l => l.id !== res.log!.id)]);
+          confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+          setPointNotificationToast({
+            show: true,
+            title: '⭐ +1 Sao chăm chỉ xem bài giảng!',
+            reason: `Em đã học bài: ${material.title}`,
+            icon: '📖',
+            pts: 1
+          });
+          setTimeout(() => setPointNotificationToast(null), 5000);
+        }
       }
     } catch (err) {
       console.warn('Lỗi ghi nhận đã học bài giảng:', err);

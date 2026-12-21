@@ -809,18 +809,23 @@ export const TeacherDashboard: React.FC = () => {
 
   useEffect(() => {
     if (selectedClass && activeTab === 'materials' && materials.length > 0) {
-      getClassMaterialStudyRecords(selectedClass.id, materials).then(records => {
-        setMaterialStudyRecords(records);
-      });
-
-      const unsubscribe = subscribeToSubmissions(() => {
+      const refreshStudyRecords = () => {
         getClassMaterialStudyRecords(selectedClass.id, materials).then(records => {
           setMaterialStudyRecords(records);
         });
+      };
+
+      refreshStudyRecords();
+
+      const unsubscribe = subscribeToSubmissions(() => {
+        refreshStudyRecords();
       });
+
+      const pollTimer = setInterval(refreshStudyRecords, 6000);
 
       return () => {
         unsubscribe();
+        clearInterval(pollTimer);
       };
     }
   }, [activeTab, selectedClass, materials]);
@@ -2789,7 +2794,14 @@ export const TeacherDashboard: React.FC = () => {
                           <span className="px-2 py-0.5 bg-amber-200 text-amber-900 text-[10px] font-black rounded-md">{getMaterialBadgeLabel(m)}</span>
                           <button
                             type="button"
-                            onClick={() => setSelectedViewMaterial(m)}
+                            onClick={() => {
+                              setSelectedViewMaterial(m);
+                              if (selectedClass) {
+                                getClassMaterialStudyRecords(selectedClass.id, materials).then(records => {
+                                  setMaterialStudyRecords(records);
+                                });
+                              }
+                            }}
                             className="px-2.5 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border border-emerald-300 text-[10px] font-black rounded-md flex items-center gap-1 cursor-pointer transition-all"
                             title="Bấm xem danh sách học sinh đã học bài giảng này"
                           >
@@ -2882,7 +2894,14 @@ export const TeacherDashboard: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setSelectedViewMaterial(m)}
+                          onClick={() => {
+                            setSelectedViewMaterial(m);
+                            if (selectedClass) {
+                              getClassMaterialStudyRecords(selectedClass.id, materials).then(records => {
+                                setMaterialStudyRecords(records);
+                              });
+                            }
+                          }}
                           className="w-full py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-extrabold rounded-xl text-[11px] border border-emerald-300 flex items-center justify-center gap-1 cursor-pointer transition-all"
                         >
                           <Users className="w-3.5 h-3.5 text-emerald-700" />
