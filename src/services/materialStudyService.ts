@@ -28,7 +28,8 @@ export function cleanReasonForDisplay(reason?: string): string {
 }
 
 /**
- * Tải toàn bộ danh sách lượt học sinh đã xem/học học liệu trong lớp (hỗ trợ phân trang vượt 1000 dòng)
+ * Tải toàn bộ danh sách lượt học sinh đã xem/học học liệu trong lớp
+ * (Truy vấn trực tiếp không dùng ambiguous FK embed để tránh lỗi PostgREST PGRST201)
  */
 export async function getClassMaterialStudyRecords(
   classId: string,
@@ -48,9 +49,9 @@ export async function getClassMaterialStudyRecords(
     for (let from = 0; ; from += PAGE_SIZE) {
       const { data, error } = await supabaseAdmin
         .from('student_points_log')
-        .select('id, student_id, student_name, reason, created_at, student:profiles(full_name, student_code)')
-        .eq('class_id', classId)
-        .ilike('reason', 'Đã học bài giảng:%')
+        .select('id, class_id, student_id, student_name, reason, created_at')
+        .or(`class_id.eq.${classId},class_id.is.null`)
+        .ilike('reason', '%Đã học bài giảng:%')
         .order('created_at', { ascending: false })
         .range(from, from + PAGE_SIZE - 1);
 
@@ -60,6 +61,19 @@ export async function getClassMaterialStudyRecords(
     }
   } catch (err) {
     console.warn('getClassMaterialStudyRecords warning:', err);
+  }
+
+  // Tra cứu thông tin họ tên & mã học sinh từ bảng profiles riêng biệt (an toàn 100%)
+  const uniqueStudentIds = Array.from(new Set(rows.map(r => r.student_id).filter(Boolean)));
+  const profileMap = new Map<string, { full_name?: string; student_code?: string; email?: string; role?: string }>();
+  if (uniqueStudentIds.length > 0) {
+    try {
+      const { data: profs } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, student_code, email, role')
+        .in('id', uniqueStudentIds);
+      (profs || []).forEach((p: any) => profileMap.set(p.id, p));
+    } catch {}
   }
 
   const seen = new Set<string>();
@@ -76,6 +90,12 @@ export async function getClassMaterialStudyRecords(
     }
     if (!matId || !r.student_id) continue;
 
+    // Bỏ qua bản ghi thử nghiệm của tài khoản Giáo viên / Quản trị viên để không làm lệch sĩ số 32 học sinh
+    const prof = profileMap.get(r.student_id);
+    if (prof && (prof.role === 'teacher' || prof.role === 'admin' || prof.email === 'ngocngan091002@gmail.com')) {
+      continue;
+    }
+
     const dedupeKey = `${matId}_${r.student_id}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
@@ -83,8 +103,8 @@ export async function getClassMaterialStudyRecords(
     records.push({
       materialId: matId,
       studentId: r.student_id,
-      studentName: r.student?.full_name || r.student_name || 'Học sinh',
-      studentCode: r.student?.student_code,
+      studentName: prof?.full_name || r.student_name || 'Học sinh',
+      studentCode: prof?.student_code,
       studiedAt: r.created_at || new Date().toISOString()
     });
   }
@@ -100,8 +120,11 @@ export async function recordMaterialStudied(params: {
   material: LearningMaterial;
   studentId: string;
   studentName?: string;
+  studentEmail?: string;
+  studentCode?: string;
+  isTeacherPreview?: boolean;
 }): Promise<{ alreadyStudied: boolean; log?: PointLogRecord }> {
-  const { classId, material, studentId, studentName } = params;
+  const { classId, material, studentId, studentName, studentEmail, studentCode, isTeacherPreview } = params;
   if (!studentId || !material?.id) return { alreadyStudied: true };
 
   const localKey = `toan_cung_em_studied_materials_${studentId}`;
@@ -110,18 +133,54 @@ export async function recordMaterialStudied(params: {
     localList = JSON.parse(localStorage.getItem(localKey) || '[]');
   } catch {}
 
-  // Kiểm tra trên CSDL để chống cộng trùng sao dù đổi thiết bị
+  // Nếu Giáo viên đang dùng chế độ Xem thử giao diện Học sinh -> chỉ lưu thử nghiệm cục bộ, không cộng điểm vào sĩ số lớp
+  if (isTeacherPreview) {
+    if (!localList.includes(material.id)) {
+      try {
+        localStorage.setItem(localKey, JSON.stringify([...localList, material.id]));
+      } catch {}
+    }
+    return { alreadyStudied: false };
+  }
+
+  // Chuẩn hóa UUID thật của học sinh trong bảng profiles (theo id, email hoặc student_code)
+  const isUuid = (val?: string) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+  let resolvedStudentId = studentId;
+  let resolvedName = studentName || 'Học sinh';
+
+  try {
+    const orParts: string[] = [];
+    if (isUuid(studentId)) orParts.push(`id.eq.${studentId.trim()}`);
+    if (studentEmail && studentEmail.trim()) orParts.push(`email.ilike.${studentEmail.trim()}`);
+    if (studentCode && studentCode.trim()) orParts.push(`student_code.ilike.${studentCode.trim()}`);
+
+    if (orParts.length > 0) {
+      const { data: prof } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name')
+        .or(orParts.join(','))
+        .maybeSingle();
+      if (prof?.id) {
+        resolvedStudentId = prof.id;
+        if (prof.full_name) resolvedName = prof.full_name;
+      }
+    }
+  } catch {}
+
+  // Kiểm tra trực tiếp trên CSDL để chống cộng trùng sao dù đổi thiết bị
   try {
     const { data: existing } = await supabaseAdmin
       .from('student_points_log')
       .select('id')
-      .eq('student_id', studentId)
+      .eq('student_id', resolvedStudentId)
       .ilike('reason', `%[MAT:${material.id}]%`)
       .limit(1);
 
     if (existing && existing.length > 0) {
       if (!localList.includes(material.id)) {
-        localStorage.setItem(localKey, JSON.stringify([...localList, material.id]));
+        try {
+          localStorage.setItem(localKey, JSON.stringify([...localList, material.id]));
+        } catch {}
       }
       return { alreadyStudied: true };
     }
@@ -132,15 +191,15 @@ export async function recordMaterialStudied(params: {
   }
 
   const log = await addStudentPointLog({
-    class_id: classId,
-    student_id: studentId,
-    student_name: studentName || 'Học sinh',
+    class_id: classId || '38546e64-1664-4fed-b1ca-82fbe5e2d194',
+    student_id: resolvedStudentId,
+    student_name: resolvedName,
     points_change: 1,
     stars_change: 1,
     reason: buildMaterialReason(material),
     icon: ICON_TAG,
     type: 'reward',
-    created_by: studentId
+    created_by: resolvedStudentId
   });
 
   if (!localList.includes(material.id)) {

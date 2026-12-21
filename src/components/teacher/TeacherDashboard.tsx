@@ -24,6 +24,7 @@ import {
   getClassMaterialStudyRecords,
   cleanReasonForDisplay
 } from '../../services/materialStudyService';
+import { MaterialViewerModal } from '../common/MaterialViewerModal';
 import { useAuth } from '../../context/AuthContext';
 import { 
   Plus, Users, BookOpen, Gamepad2, 
@@ -626,6 +627,7 @@ export const TeacherDashboard: React.FC = () => {
   const [materialSearch, setMaterialSearch] = useState<string>('');
   const [materialStudyRecords, setMaterialStudyRecords] = useState<MaterialStudyRecord[]>([]);
   const [selectedViewMaterial, setSelectedViewMaterial] = useState<LearningMaterial | null>(null);
+  const [activeViewerMaterial, setActiveViewerMaterial] = useState<LearningMaterial | null>(null);
 
   // HÀM ĐỔI ĐÁP ÁN ĐÚNG KHI GIÁO VIÊN BẤM VÀO NÚT CHỌN ĐÁP ÁN A, B, C, D
   const handleToggleCorrectAnswer = (qIndex: number, optId: string) => {
@@ -2766,8 +2768,17 @@ export const TeacherDashboard: React.FC = () => {
                 }
                 return filteredMaterials.map(m => {
                   const totalStudentsCount = students.length > 0 ? students.length : 32;
+                  const matchesClassStudent = (rec: MaterialStudyRecord) => {
+                    if (students.length === 0) return true;
+                    return students.some(
+                      st =>
+                        st.id === rec.studentId ||
+                        (rec.studentCode && st.student_code && st.student_code.toUpperCase() === rec.studentCode.toUpperCase()) ||
+                        (rec.studentName && st.full_name && st.full_name.trim().toLowerCase() === rec.studentName.trim().toLowerCase())
+                    );
+                  };
                   const viewedStudentsCount = materialStudyRecords.filter(
-                    r => r.materialId === m.id && (students.length === 0 || students.some(st => st.id === r.studentId))
+                    r => r.materialId === m.id && matchesClassStudent(r)
                   ).length;
 
                   return (
@@ -2825,7 +2836,7 @@ export const TeacherDashboard: React.FC = () => {
                         if (isImage && url) {
                           return (
                             <div
-                              onClick={() => setPreviewImageUrl(url)}
+                              onClick={() => setActiveViewerMaterial(m)}
                               className="relative group w-full h-36 rounded-xl border border-amber-300 overflow-hidden bg-white cursor-pointer"
                               title="Bấm vào ảnh để phóng to"
                             >
@@ -2862,14 +2873,13 @@ export const TeacherDashboard: React.FC = () => {
                       })()}
 
                       <div className="grid grid-cols-1 gap-1.5">
-                        <a
-                          href={m.file_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-xs text-center shadow block transition-all"
+                        <button
+                          type="button"
+                          onClick={() => setActiveViewerMaterial(m)}
+                          className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-xl text-xs text-center shadow block transition-all cursor-pointer active:scale-95"
                         >
                           📖 [MỞ XEM TỆP BÀI GIẢNG]
-                        </a>
+                        </button>
                         <button
                           type="button"
                           onClick={() => setSelectedViewMaterial(m)}
@@ -4246,11 +4256,16 @@ export const TeacherDashboard: React.FC = () => {
       {selectedViewMaterial && (() => {
         const totalStudentsCount = students.length > 0 ? students.length : 32;
         const recordsForMat = materialStudyRecords.filter(r => r.materialId === selectedViewMaterial.id);
-        const recordByStudentId = new Map<string, MaterialStudyRecord>();
-        recordsForMat.forEach(r => recordByStudentId.set(r.studentId, r));
+        const findRecordForStudent = (st: UserProfile) =>
+          recordsForMat.find(
+            r =>
+              r.studentId === st.id ||
+              (r.studentCode && st.student_code && st.student_code.toUpperCase() === r.studentCode.toUpperCase()) ||
+              (r.studentName && st.full_name && st.full_name.trim().toLowerCase() === r.studentName.trim().toLowerCase())
+          );
 
-        const studiedStudents = students.filter(st => recordByStudentId.has(st.id));
-        const unstudiedStudents = students.filter(st => !recordByStudentId.has(st.id));
+        const studiedStudents = students.filter(st => !!findRecordForStudent(st));
+        const unstudiedStudents = students.filter(st => !findRecordForStudent(st));
         const percent = Math.min(100, Math.round((studiedStudents.length / (totalStudentsCount || 1)) * 100));
 
         return (
@@ -4309,7 +4324,7 @@ export const TeacherDashboard: React.FC = () => {
                         </p>
                       ) : (
                         studiedStudents.map(st => {
-                          const rec = recordByStudentId.get(st.id);
+                          const rec = findRecordForStudent(st);
                           const timeStr = rec?.studiedAt
                             ? new Date(rec.studiedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) +
                               ' ' +
@@ -4369,6 +4384,12 @@ export const TeacherDashboard: React.FC = () => {
           </div>
         );
       })()}
+
+      {/* MODAL XEM HỌC LIỆU (HÌNH ẢNH / VIDEO / TỆP) CÓ DẤU X ĐỎ GÓC PHẢI ĐỂ QUAY VỀ TRANG HỌC LIỆU */}
+      <MaterialViewerModal
+        material={activeViewerMaterial}
+        onClose={() => setActiveViewerMaterial(null)}
+      />
     </div>
   );
 };

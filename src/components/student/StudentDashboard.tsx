@@ -31,6 +31,7 @@ import {
   extractMaterialIdFromLog,
   cleanReasonForDisplay
 } from '../../services/materialStudyService';
+import { MaterialViewerModal } from '../common/MaterialViewerModal';
 
 const isOptionUserChosen = (
   opt: { id: string; text: string },
@@ -423,6 +424,7 @@ export const StudentDashboard: React.FC = () => {
   const [materialSearch, setMaterialSearch] = useState<string>('');
   const [studiedMaterialIds, setStudiedMaterialIds] = useState<string[]>([]);
   const [markingMaterialId, setMarkingMaterialId] = useState<string | null>(null);
+  const [activeViewerMaterial, setActiveViewerMaterial] = useState<LearningMaterial | null>(null);
 
   useEffect(() => {
     if (user?.id) {
@@ -1071,7 +1073,7 @@ export const StudentDashboard: React.FC = () => {
 
   // GHI NHẬN HỌC SINH ĐÃ XEM HỌC LIỆU & THƯỞNG +1 SAO CHĂM CHỈ
   const handleMarkMaterialStudied = async (material: LearningMaterial) => {
-    if (!user?.id || isTeacherPreview) return;
+    if (!user?.id) return;
     if (studiedMaterialIds.includes(material.id) || markingMaterialId === material.id) return;
 
     setMarkingMaterialId(material.id);
@@ -1082,7 +1084,10 @@ export const StudentDashboard: React.FC = () => {
         classId: selectedClassId || '38546e64-1664-4fed-b1ca-82fbe5e2d194',
         material,
         studentId: user.id,
-        studentName: user.full_name
+        studentName: user.full_name,
+        studentEmail: user.email,
+        studentCode: user.student_code,
+        isTeacherPreview
       });
 
       if (!res.alreadyStudied && res.log) {
@@ -1965,18 +1970,20 @@ export const StudentDashboard: React.FC = () => {
                               <video
                                 controls
                                 src={url}
+                                onPlay={() => handleMarkMaterialStudied(m)}
                                 onEnded={() => handleMarkMaterialStudied(m)}
                                 className="w-full h-36 rounded-2xl border border-amber-300 object-cover bg-black"
                               />
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={() => handleMarkMaterialStudied(m)}
-                                className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow"
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveViewerMaterial(m);
+                                  handleMarkMaterialStudied(m);
+                                }}
+                                className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow cursor-pointer transition-all active:scale-95"
                               >
                                 ▶️ Xem Video Toàn Màn Hình
-                              </a>
+                              </button>
                             </div>
                           );
                         }
@@ -1986,11 +1993,11 @@ export const StudentDashboard: React.FC = () => {
                             {isImage && url ? (
                               <div
                                 onClick={() => {
-                                  setPreviewImageUrl(url);
+                                  setActiveViewerMaterial(m);
                                   handleMarkMaterialStudied(m);
                                 }}
                                 className="relative group w-full h-36 rounded-2xl border border-amber-300 overflow-hidden bg-white cursor-pointer"
-                                title="Bấm vào ảnh để phóng to và nhận +1 sao chăm chỉ"
+                                title="Bấm vào ảnh để phóng to xem bài"
                               >
                                 <img
                                   src={url}
@@ -2015,15 +2022,16 @@ export const StudentDashboard: React.FC = () => {
                               />
                             ) : null}
 
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={() => handleMarkMaterialStudied(m)}
-                              className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center block shadow flex items-center justify-center gap-1.5"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveViewerMaterial(m);
+                                handleMarkMaterialStudied(m);
+                              }}
+                              className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-extrabold rounded-2xl text-xs text-center shadow flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
                             >
                               <BookOpen className="w-4 h-4" /> [MỞ XEM BÀI GIẢNG / TỆP]
-                            </a>
+                            </button>
                           </div>
                         );
                       })()}
@@ -3598,6 +3606,13 @@ export const StudentDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* MODAL XEM HỌC LIỆU (HÌNH ẢNH / VIDEO / TỆP) CÓ DẤU X ĐỎ GÓC PHẢI ĐỂ QUAY VỀ TRANG HỌC LIỆU */}
+      <MaterialViewerModal
+        material={activeViewerMaterial}
+        onClose={() => setActiveViewerMaterial(null)}
+        onVideoEnded={(mat) => handleMarkMaterialStudied(mat)}
+      />
 
       {/* MODAL XEM ẢNH BÀI LÀM PHÓNG TO */}
       {previewImageUrl && (

@@ -1611,7 +1611,7 @@ export async function getClassPointLogs(classId?: string): Promise<PointLogRecor
   try {
     const isUuid = (val?: string) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
 
-    let query = supabaseAdmin.from('student_points_log').select('*, student:profiles(full_name, student_code)').order('created_at', { ascending: false });
+    let query = supabaseAdmin.from('student_points_log').select('*, student:profiles!student_points_log_student_id_fkey(full_name, student_code)').order('created_at', { ascending: false });
     if (classId && isUuid(classId)) {
       query = query.or(`class_id.eq.${classId},class_id.is.null`);
     }
