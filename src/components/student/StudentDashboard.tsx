@@ -28,6 +28,7 @@ import {
 } from '../../utils/materialFilters';
 import {
   recordMaterialStudied,
+  syncLocalStudiedMaterialsToDb,
   extractMaterialIdFromLog,
   cleanReasonForDisplay
 } from '../../services/materialStudyService';
@@ -683,12 +684,29 @@ export const StudentDashboard: React.FC = () => {
       const finalLogs = Array.from(mergedMap.values()).sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
       setMyPointLogs(finalLogs);
 
-      // Đồng bộ danh sách học liệu học sinh đã xem 100% từ CSDL (pLogs) để khớp tuyệt đối với trang Giáo viên (giống cơ chế Nhiệm vụ hằng ngày)
+      // Đồng bộ danh sách học liệu học sinh đã xem 100% từ CSDL (pLogs) & tự động đẩy bù mọi lượt xem cũ trên thiết bị lên CSDL cho Giáo viên thấy
       if (user?.id) {
-        const fromDbLogs = pLogs
-          .map(l => extractMaterialIdFromLog(l))
-          .filter((id): id is string => !!id);
-        setStudiedMaterialIds(Array.from(new Set(fromDbLogs)));
+        const fromDbLogs = Array.from(
+          new Set(
+            pLogs
+              .map(l => extractMaterialIdFromLog(l))
+              .filter((id): id is string => !!id)
+          )
+        );
+        setStudiedMaterialIds(fromDbLogs);
+
+        syncLocalStudiedMaterialsToDb({
+          classId,
+          materials: m,
+          studentId: user.id,
+          studentName: user.full_name,
+          studentEmail: user.email,
+          studentCode: user.student_code,
+          existingDbMaterialIds: fromDbLogs,
+          isTeacherPreview: isTeacherPreviewMode
+        }).then(syncedIds => {
+          setStudiedMaterialIds(syncedIds);
+        });
       }
     } catch (err) {
       console.error('Error loading class content:', err);

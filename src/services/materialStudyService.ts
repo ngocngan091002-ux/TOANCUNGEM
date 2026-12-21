@@ -249,3 +249,71 @@ export async function recordMaterialStudied(params: {
 
   return { savedToDb: true, alreadyStudied: false, log: inserted as PointLogRecord };
 }
+
+/**
+ * Tự động đồng bộ bù các học liệu đã lưu trong localStorage trên máy học sinh lên CSDL Supabase
+ * (Giúp khôi phục 100% các lượt học sinh đã bấm xem trước đây lên giao diện Giáo viên mà không bị mất hay trùng)
+ */
+export async function syncLocalStudiedMaterialsToDb(params: {
+  classId: string;
+  materials: LearningMaterial[];
+  studentId: string;
+  studentName?: string;
+  studentEmail?: string;
+  studentCode?: string;
+  existingDbMaterialIds: string[];
+  isTeacherPreview?: boolean;
+}): Promise<string[]> {
+  const {
+    classId,
+    materials,
+    studentId,
+    studentName,
+    studentEmail,
+    studentCode,
+    existingDbMaterialIds,
+    isTeacherPreview
+  } = params;
+
+  if (!studentId || isTeacherPreview || materials.length === 0) {
+    return existingDbMaterialIds;
+  }
+
+  // Quét tất cả khóa toan_cung_em_studied_materials_* trên thiết bị hiện tại của học sinh
+  // (phòng trường hợp trước khi vá lỗi Auth ID và Profile ID khác nhau)
+  const localIds = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('toan_cung_em_studied_materials_')) {
+        const arr = JSON.parse(localStorage.getItem(k) || '[]');
+        if (Array.isArray(arr)) {
+          arr.forEach((id: string) => id && localIds.add(id));
+        }
+      }
+    }
+  } catch {}
+
+  const syncedSet = new Set<string>(existingDbMaterialIds);
+  for (const matId of localIds) {
+    if (syncedSet.has(matId)) continue;
+    const mat = materials.find(m => m.id === matId);
+    if (!mat) continue;
+
+    const res = await recordMaterialStudied({
+      classId,
+      material: mat,
+      studentId,
+      studentName,
+      studentEmail,
+      studentCode,
+      isTeacherPreview: false
+    });
+
+    if (res.savedToDb) {
+      syncedSet.add(matId);
+    }
+  }
+
+  return Array.from(syncedSet);
+}
